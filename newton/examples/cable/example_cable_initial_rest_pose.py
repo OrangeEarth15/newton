@@ -20,6 +20,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cable_initial_rest_pose`
+- `python -m newton.examples cable_initial_rest_pose --solver ipc`
 """
 
 import math
@@ -83,6 +84,9 @@ class Example:
         cable_cfg.mu = 0.1
 
         cable_height = cable_radius + helix_radius
+        if self.solver_type == "ipc":
+            # the helix's lowest segments touch the ground; SolverIPC's barrier needs a gap at the start
+            cable_height += 1.0e-3
         left_center = wp.vec3(0.0, -0.75, cable_height)
         right_center = wp.vec3(0.0, 0.75, cable_height)
 
@@ -139,8 +143,13 @@ class Example:
         builder.color(balance_colors=False)
         self.model = builder.finalize(device=args.device)
 
-        self.collision_pipeline = newton.CollisionPipeline(self.model, contact_matching="latest")
-        self.contacts = self.collision_pipeline.contacts()
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts
+            self.collision_pipeline = None
+            self.contacts = None
+        else:
+            self.collision_pipeline = newton.CollisionPipeline(self.model, contact_matching="latest")
+            self.contacts = self.collision_pipeline.contacts()
         if self.solver_type == "kamino":
             use_scc = self.kamino_backend == "scc"
             config = newton.solvers.SolverKamino.Config.from_model(
@@ -159,6 +168,8 @@ class Example:
                 config.scc.inequality_sweeps_per_iteration = 3
                 config.scc.bilateral_solve_interval = 1
             self.solver = newton.solvers.SolverKamino(self.model, config=config)
+        elif self.solver_type == "ipc":
+            self.solver = newton.solvers.SolverIPC(self.model)
         else:
             self.solver = newton.solvers.SolverVBD(
                 self.model,
@@ -180,7 +191,8 @@ class Example:
 
     def capture(self):
         """Capture the simulation loop for CUDA replay."""
-        if self.solver.device.is_cuda:
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver.device.is_cuda and self.solver_type != "ipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -192,7 +204,8 @@ class Example:
         for substep in range(self.sim_substeps):
             self.state_0.clear_forces()
             self.viewer.apply_forces(self.state_0)
-            self.collision_pipeline.collide(self.state_0, self.contacts)
+            if self.collision_pipeline is not None:
+                self.collision_pipeline.collide(self.state_0, self.contacts)
             self.solver.step(
                 self.state_0,
                 self.state_1,
@@ -234,7 +247,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "kamino"], default="vbd", help="Cable dynamics solver.")
+    parser.add_argument("--solver", choices=["vbd", "kamino", "ipc"], default="vbd", help="Cable dynamics solver.")
     parser.add_argument(
         "--kamino-backend", choices=["lox", "scc", "padmm"], default="lox", help="Kamino dynamics solver backend."
     )

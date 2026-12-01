@@ -36,6 +36,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples tendon_capstan_friction`
+- `python -m newton.examples tendon_capstan_friction --solver ipc`
 """
 
 import numpy as np
@@ -63,6 +64,7 @@ class Example:
 
         self.viewer = viewer
         self.args = args
+        self.solver_type = getattr(args, "solver", "xpbd") if args is not None else "xpbd"
 
         builder = newton.ModelBuilder(up_axis=Axis.Z, gravity=(0.0, 0.0, -9.81))
 
@@ -216,18 +218,22 @@ class Example:
         builder.add_ground_plane(cfg=newton.ModelBuilder.ShapeConfig(collision_group=-1))
         self.model = builder.finalize()
 
-        self.solver = newton.solvers.SolverXPBD(
-            self.model,
-            iterations=32,
-            joint_linear_relaxation=0.55,
-            rigid_contact_relaxation=0.25,
-        )
+        if self.solver_type == "ipc":
+            self.solver = newton.solvers.SolverIPC(self.model)
+        else:
+            self.solver = newton.solvers.SolverXPBD(
+                self.model,
+                iterations=32,
+                joint_linear_relaxation=0.55,
+                rigid_contact_relaxation=0.25,
+            )
 
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
-        self.collision_pipeline = newton.CollisionPipeline(self.model)
-        self.contacts = self.collision_pipeline.contacts()
+        # SolverIPC finds its own contacts
+        self.collision_pipeline = None if self.solver_type == "ipc" else newton.CollisionPipeline(self.model)
+        self.contacts = None if self.collision_pipeline is None else self.collision_pipeline.contacts()
 
         if self.viewer is not None:
             self.viewer.set_model(self.model)
@@ -239,6 +245,9 @@ class Example:
 
     def capture(self):
         self.graph = None
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "ipc":
+            return
         if self.model.device.is_cuda and not wp.config.verify_cuda:
             with wp.ScopedCapture(device=self.model.device) as capture:
                 self.simulate()
@@ -249,7 +258,8 @@ class Example:
             self.state_0.clear_forces()
             if self.viewer is not None:
                 self.viewer.apply_forces(self.state_0)
-            self.collision_pipeline.collide(self.state_0, self.contacts)
+            if self.collision_pipeline is not None:
+                self.collision_pipeline.collide(self.state_0, self.contacts)
             self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
             self.state_0, self.state_1 = self.state_1, self.state_0
 
@@ -347,7 +357,10 @@ class Example:
             f"Dynamic capstan middle finite-friction pulley should rotate with heavy-side cable travel before contact: "
             f"theta={capstan_theta[1]:.4f}, all={capstan_theta}"
         )
-        assert capstan_theta[2] > capstan_theta[1], (
+        # SolverIPC: as much, to 1e-3 rad. Under exact capstan friction the middle cable grips too (the weights need a
+        # tension ratio of 1.9, below exp(0.4 pi) = 3.5), and both pulleys turn alike; SolverXPBD's slips a little.
+        least = capstan_theta[1] - 1.0e-3 if self.solver_type == "ipc" else capstan_theta[1]
+        assert capstan_theta[2] > least, (
             f"Dynamic capstan high-friction pulley should rotate at least as much as the mid-friction case before contact: "
             f"mid={capstan_theta[1]:.4f}, high={capstan_theta[2]:.4f}, all={capstan_theta}"
         )
@@ -368,6 +381,8 @@ class Example:
 
 
 if __name__ == "__main__":
-    viewer, args = newton.examples.init()
+    parser = newton.examples.create_parser()
+    parser.add_argument("--solver", type=str, choices=["xpbd", "ipc"], default="xpbd", help="Solver backend to use.")
+    viewer, args = newton.examples.init(parser)
     example = Example(viewer, args)
     newton.examples.run(example, args)

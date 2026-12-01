@@ -16,6 +16,7 @@ Runs:
 - `python -m newton.examples robot_anymal_d --world-count 16`
   - 16 ANYmal D robots appear.
 - `python -m newton.examples robot_anymal_d --solver kamino`
+- `python -m newton.examples robot_anymal_d --solver ipc`
 """
 
 import warp as wp
@@ -110,6 +111,9 @@ class Example:
             solver_config.scc.use_schur_complement = True
             configure_ldl(solver_config, args)
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
+        elif self.solver_type == "ipc":
+            # SolverIPC finds its own contacts and writes them into the Contacts of its step (CONTACT_F)
+            self.solver = newton.solvers.SolverIPC(self.model)
         else:
             self.solver = newton.solvers.SolverMuJoCo(
                 self.model,
@@ -150,14 +154,15 @@ class Example:
 
     def capture(self):
         self.graph = None
-        if self.device.is_cuda:
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.device.is_cuda and self.solver_type != "ipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
 
     # simulate() performs one frame's worth of updates
     def simulate(self):
-        if not self.use_mujoco_contacts:
+        if not self.use_mujoco_contacts and self.solver_type != "ipc":
             self.collision_pipeline.collide(self.state_0, self.contacts)
         for substep in range(self.sim_substeps):
             self.state_0.clear_forces()
@@ -217,7 +222,7 @@ class Example:
                 lambda q, qd: max(abs(qd)) < 0.25,
             )
 
-        if self.solver_type == "kamino":
+        if self.solver_type in ("kamino", "ipc"):
             body_q = self.state_0.body_q.numpy()
             base_heights = [body_q[i, 2] for i, label in enumerate(self.model.body_label) if label.endswith("/base")]
             foot_heights = [body_q[i, 2] for i, label in enumerate(self.model.body_label) if label.endswith("_FOOT")]
@@ -233,7 +238,7 @@ class Example:
         add_ldl_arguments(parser)
         newton.examples.add_world_count_arg(parser)
         newton.examples.add_mujoco_contacts_arg(parser)
-        parser.add_argument("--solver", choices=["mujoco", "kamino"], default="mujoco")
+        parser.add_argument("--solver", choices=["mujoco", "kamino", "ipc"], default="mujoco")
         parser.set_defaults(world_count=8)
         return parser
 

@@ -20,6 +20,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples vbd_gripper_soft_triangle`
+- `python -m newton.examples vbd_gripper_soft_triangle --solver ipc`
 """
 
 from __future__ import annotations
@@ -79,6 +80,8 @@ PARAMS = {
     # faces ~3 mm inside the radius shell) and firm up slightly -- a gentle, no-fall grip.
     "open_half_gap": 0.037,
     "closed_half_gap": 0.036,
+    # where the jaws start, when not at open_half_gap (None)
+    "start_half_gap": None,
     # grip / lift trajectory
     "grab_z": 0.32,
     "finger_z_offset": 0.09,
@@ -126,7 +129,15 @@ PARAMS = {
 class Example:
     def __init__(self, viewer, args):
         self.viewer = viewer
+        self.solver_type = getattr(args, "solver", "vbd")
         self.params = PARAMS
+        if self.solver_type == "ipc":
+            # SolverIPC's cloth has no contact thickness (the VBD path's 1 cm particle radius), and its default barrier
+            # distance d_hat stays below the gaps of the start: jaws 7 mm from the sheet would hold nothing at the start
+            # and close to 6 mm. Its jaws start 3 mm from the sheet and are driven toward its plane, so that the drive
+            # presses them onto it within the first steps and its force is the grip
+            h = PARAMS["finger_half"]
+            self.params = {**PARAMS, "start_half_gap": h + 0.003, "open_half_gap": h, "closed_half_gap": h}
         self.sim_time = 0.0
         self.fps = self.params["fps"]
         self.frame_dt = 1.0 / self.fps
@@ -151,23 +162,28 @@ class Example:
 
         newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.model)
 
-        self.solver = newton.solvers.SolverVBD(
-            self.model,
-            iterations=self.params["solver_iterations"],
-            integrate_with_external_rigid_solver=False,
-            rigid_body_contact_buffer_size=self.params["rigid_body_contact_buffer_size"],
-        )
-        self.collision_pipeline = newton.CollisionPipeline(
-            self.model,
-            broad_phase=self.params["collision_broad_phase"],
-            soft_contact_gap=self.params["soft_contact_gap"],
-            enable_rigid_soft_full_surface_contact=self.params["enable_water_tight"],
-        )
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts, over the whole surface of the triangle
+            self.solver = newton.solvers.SolverIPC(self.model)
+            self.collision_pipeline = None
+        else:
+            self.solver = newton.solvers.SolverVBD(
+                self.model,
+                iterations=self.params["solver_iterations"],
+                integrate_with_external_rigid_solver=False,
+                rigid_body_contact_buffer_size=self.params["rigid_body_contact_buffer_size"],
+            )
+            self.collision_pipeline = newton.CollisionPipeline(
+                self.model,
+                broad_phase=self.params["collision_broad_phase"],
+                soft_contact_gap=self.params["soft_contact_gap"],
+                enable_rigid_soft_full_surface_contact=self.params["enable_water_tight"],
+            )
 
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
-        self.contacts = self.collision_pipeline.contacts()
+        self.contacts = None if self.collision_pipeline is None else self.collision_pipeline.contacts()
 
         newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.state_0)
         wp.copy(self.state_1.body_q, self.state_0.body_q)
@@ -205,12 +221,13 @@ class Example:
             mass=p["gantry_link_mass"],
             label="gantry_x",
         )
+        start = p["open_half_gap"] if p["start_half_gap"] is None else p["start_half_gap"]
         left_finger = builder.add_link(
-            xform=wp.transform(wp.vec3(0.0, -p["open_half_gap"], grab_z - p["finger_z_offset"]), wp.quat_identity()),
+            xform=wp.transform(wp.vec3(0.0, -start, grab_z - p["finger_z_offset"]), wp.quat_identity()),
             label="left_finger",
         )
         right_finger = builder.add_link(
-            xform=wp.transform(wp.vec3(0.0, p["open_half_gap"], grab_z - p["finger_z_offset"]), wp.quat_identity()),
+            xform=wp.transform(wp.vec3(0.0, start, grab_z - p["finger_z_offset"]), wp.quat_identity()),
             label="right_finger",
         )
 
@@ -269,8 +286,8 @@ class Example:
 
         builder.joint_q[0] = grab_z
         builder.joint_q[1] = 0.0
-        builder.joint_q[2] = p["open_half_gap"]
-        builder.joint_q[3] = p["open_half_gap"]
+        builder.joint_q[2] = start
+        builder.joint_q[3] = start
         self._dof_z, self._dof_x, self._dof_left, self._dof_right = 0, 1, 2, 3
 
     def _add_soft_mesh(self, builder):
@@ -335,6 +352,9 @@ class Example:
 
     def capture(self):
         self.graph = None
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "ipc":
+            return
         if self.model.device.is_cpu or not wp.config.verify_cuda:
             with wp.ScopedCapture(device=self.model.device) as capture:
                 self.simulate()
@@ -344,7 +364,8 @@ class Example:
         for _ in range(self.sim_substeps):
             self.state_0.clear_forces()
             self.viewer.apply_forces(self.state_0)
-            self.collision_pipeline.collide(self.state_0, self.contacts)
+            if self.collision_pipeline is not None:
+                self.collision_pipeline.collide(self.state_0, self.contacts)
             self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
             self.state_0, self.state_1 = self.state_1, self.state_0
 
@@ -360,7 +381,8 @@ class Example:
     def render(self):
         self.viewer.begin_frame(self.sim_time)
         self.viewer.log_state(self.state_0)
-        self.viewer.log_contacts(self.contacts, self.state_0)
+        if self.contacts is not None:
+            self.viewer.log_contacts(self.contacts, self.state_0)
         self.viewer.end_frame()
 
     def test_final(self):
@@ -373,6 +395,9 @@ class Example:
     @staticmethod
     def create_parser():
         parser = newton.examples.create_parser()
+        parser.add_argument(
+            "--solver", choices=["vbd", "ipc"], default="vbd", help="Solver for the gripper and the cloth."
+        )
         parser.set_defaults(num_frames=PARAMS["num_frames"])
         return parser
 

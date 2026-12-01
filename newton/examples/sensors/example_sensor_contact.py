@@ -21,6 +21,8 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples sensor_contact`
+- `python -m newton.examples sensor_contact --solver ipc`
+  - The cube starts inside the flap's margin; SolverIPC moves it out before the first step and warns.
 """
 
 import numpy as np
@@ -78,6 +80,9 @@ class Example:
             solver_config.scc.max_alternating_iterations = 8
             solver_config.scc.use_schur_complement = True
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
+        elif self.solver_type == "ipc":
+            # SolverIPC finds its own contacts and writes them, with their forces, into the step's Contacts
+            self.solver = newton.solvers.SolverIPC(self.model)
         else:
             self.solver = newton.solvers.SolverMuJoCo(
                 self.model,
@@ -133,6 +138,8 @@ class Example:
         # store initial state for reset
         self.initial_joint_q = wp.clone(self.state_0.joint_q)
         self.initial_joint_qd = wp.clone(self.state_0.joint_qd)
+        self.initial_body_q = wp.clone(self.state_0.body_q)
+        self.initial_body_qd = wp.clone(self.state_0.body_qd)
 
         self.capture()
 
@@ -144,8 +151,9 @@ class Example:
         self.graph = None
 
         # Kamino's solver caches are reset periodically, which is not compatible
-        # with replaying a graph captured before the reset.
-        if not wp.get_device().is_cuda or self.solver_type == "kamino":
+        # with replaying a graph captured before the reset. SolverIPC steps
+        # eagerly: only an eager step grows its contact lists and raises when it fails.
+        if not wp.get_device().is_cuda or self.solver_type in ("kamino", "ipc"):
             return
 
         with wp.ScopedCapture() as capture:
@@ -211,8 +219,13 @@ class Example:
         # Restore initial joint positions and velocities in-place.
         self.state_0.joint_q.assign(self.initial_joint_q)
         self.state_0.joint_qd.assign(self.initial_joint_qd)
-        # Recompute forward kinematics to refresh derived state.
-        newton.eval_fk(self.model, self.state_0.joint_q, self.state_0.joint_qd, self.state_0)
+        if self.solver_type == "ipc":
+            # The model's start, which SolverIPC takes with the moves that parted its surfaces.
+            self.state_0.body_q.assign(self.initial_body_q)
+            self.state_0.body_qd.assign(self.initial_body_qd)
+        else:
+            # Recompute forward kinematics to refresh derived state.
+            newton.eval_fk(self.model, self.state_0.joint_q, self.state_0.joint_qd, self.state_0)
         if self.solver_type == "kamino":
             # Synchronize joint history and clear solver caches without requiring
             # Kamino's optional iterative FK solver.
@@ -253,7 +266,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["mujoco", "kamino"], default="mujoco")
+    parser.add_argument("--solver", choices=["mujoco", "kamino", "ipc"], default="mujoco")
 
     viewer, args = newton.examples.init(parser)
 

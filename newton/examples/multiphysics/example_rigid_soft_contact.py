@@ -13,6 +13,8 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples rigid_soft_contact`
+- `python -m newton.examples rigid_soft_contact --solver ipc`
+- `python -m newton.examples rigid_soft_contact --solver coupled --soft-solver ipc --proxy-iterations 4`
 """
 
 import numpy as np
@@ -21,7 +23,7 @@ from newton.solvers.experimental.coupled import SolverCoupledProxy
 
 import newton
 import newton.examples
-from newton.solvers import SolverKamino, SolverMuJoCo, SolverSemiImplicit, SolverVBD, SolverXPBD
+from newton.solvers import SolverIPC, SolverKamino, SolverMuJoCo, SolverSemiImplicit, SolverVBD, SolverXPBD
 from newton.viewer import ViewerBase
 
 GRID_DIM_X = 20
@@ -97,6 +99,8 @@ def _soft_solver_entry_args(soft_solver: str, args):
                 "rigid_body_particle_contact_buffer_size": 512,
             },
         )
+    if soft_solver == "ipc":
+        return "ipc", SolverIPC, {}
     raise ValueError(f"Unsupported soft solver {soft_solver!r}")
 
 
@@ -109,12 +113,13 @@ class Example:
         self.sim_time = 0.0
         self.fps = 60
         self.frame_dt = 1.0 / self.fps
-        self.sim_substeps = 32
+        # SolverIPC's implicit steps are stable at larger steps
+        self.sim_substeps = 4 if self.soft_solver == "ipc" else 32
         self.sim_dt = self.frame_dt / self.sim_substeps
 
-        if self.solver_type not in {"semi_implicit", "xpbd", "vbd", "coupled"}:
+        if self.solver_type not in {"semi_implicit", "xpbd", "vbd", "ipc", "coupled"}:
             raise ValueError(
-                "The rigid soft contact example supports the semi_implicit, xpbd, vbd, and coupled solvers."
+                "The rigid soft contact example supports the semi_implicit, xpbd, vbd, ipc, and coupled solvers."
             )
 
         if self.soft_solver in {"semi_implicit", "xpbd"}:
@@ -193,7 +198,7 @@ class Example:
             self.model.soft_contact_kd = RIGID_SOFT_CONTACT_KD
             self.model.soft_contact_kf = RIGID_SOFT_CONTACT_KF
             self.model.soft_contact_mu = RIGID_SOFT_CONTACT_MU
-        elif self.soft_solver == "vbd":
+        elif self.soft_solver in ("vbd", "ipc"):
             self.model.soft_contact_ke = 1.0e5
             self.model.soft_contact_kd = 1.0e-4
             self.model.soft_contact_kf = 1.0e3
@@ -214,6 +219,8 @@ class Example:
                 particle_enable_tile_solve=False,
                 rigid_body_particle_contact_buffer_size=512,
             )
+        elif self.solver_type == "ipc":
+            self.solver = SolverIPC(self.model)
         elif self.solver_type == "coupled":
             rigid_name, rigid_solver, rigid_kwargs = _rigid_solver_entry_args(self.rigid_solver)
             soft_name, soft_solver, soft_kwargs = _soft_solver_entry_args(self.soft_solver, args)
@@ -252,8 +259,13 @@ class Example:
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
-        self.collision_pipeline = newton.CollisionPipeline(self.model)
-        self.contacts = self.collision_pipeline.contacts()
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts
+            self.collision_pipeline = None
+            self.contacts = None
+        else:
+            self.collision_pipeline = newton.CollisionPipeline(self.model)
+            self.contacts = self.collision_pipeline.contacts()
 
         newton.examples.configure_coupled_view(self, args)
         self.viewer.set_camera(
@@ -265,7 +277,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        if wp.get_device().is_cuda:
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if wp.get_device().is_cuda and self.soft_solver != "ipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -277,7 +290,8 @@ class Example:
             self.state_0.clear_forces()
 
             newton.examples.apply_coupled_viewer_forces(self, self.state_0)
-            self.collision_pipeline.collide(self.state_0, self.contacts)
+            if self.collision_pipeline is not None:
+                self.collision_pipeline.collide(self.state_0, self.contacts)
             self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
 
             self.state_0, self.state_1 = self.state_1, self.state_0
@@ -358,7 +372,7 @@ class Example:
             "--solver",
             help="Type of solver",
             type=str,
-            choices=["semi_implicit", "xpbd", "vbd", "coupled"],
+            choices=["semi_implicit", "xpbd", "vbd", "ipc", "coupled"],
             default="xpbd",
         )
         parser.add_argument(
@@ -372,7 +386,7 @@ class Example:
             "--soft-solver",
             help="Soft-body solver used by --solver coupled",
             type=str,
-            choices=["semi_implicit", "xpbd", "vbd"],
+            choices=["semi_implicit", "xpbd", "vbd", "ipc"],
             default="vbd",
         )
         parser.add_argument(

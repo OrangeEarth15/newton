@@ -16,8 +16,10 @@ Runs:
 - `python -m newton.examples basic_shapes --solver vbd`
 - `python -m newton.examples basic_shapes`
 - `python -m newton.examples basic_shapes --solver kamino`
+- `python -m newton.examples basic_shapes --solver ipc`
 """
 
+import numpy as np
 import warp as wp
 from pxr import Usd
 
@@ -47,7 +49,7 @@ class Example:
         if self.solver_type == "vbd":
             builder.default_shape_cfg.ke = 1.0e8
             builder.default_shape_cfg.kd = 5.0e5
-        else:
+        elif self.solver_type != "ipc":  # SolverIPC's contact has no torsional or rolling friction
             builder.default_shape_cfg.mu_torsional = 0.01  # Contact stiffness
             builder.default_shape_cfg.mu_rolling = 3e-3  # Contact stiffness
 
@@ -122,6 +124,8 @@ class Example:
             solver_config.dynamics.cull_speculative_contacts = False
             solver_config.scc.max_alternating_iterations = 2
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
+        elif self.solver_type == "ipc":
+            self.solver = newton.solvers.SolverIPC(self.model)
         else:
             self.solver = newton.solvers.SolverXPBD(self.model, iterations=5)
 
@@ -141,6 +145,10 @@ class Example:
                 speculative_contact_gap_max=0.1,
             )
             self.contacts = self.collision_pipeline.contacts()
+        elif self.solver_type == "ipc":
+            # SolverIPC finds its own contacts
+            self.collision_pipeline = None
+            self.contacts = None
         else:
             self.collision_pipeline = newton.CollisionPipeline(self.model)
             self.contacts = self.collision_pipeline.contacts()
@@ -164,6 +172,10 @@ class Example:
         self.capture()
 
     def capture(self):
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "ipc":
+            self.graph = None
+            return
         with wp.ScopedCapture() as capture:
             self.simulate()
         self.graph = capture.graph
@@ -182,7 +194,7 @@ class Example:
                         self.contacts,
                         dt=self.collision_interval * self.sim_dt,
                     )
-            else:
+            elif self.collision_pipeline is not None:
                 self.collision_pipeline.collide(self.state_0, self.contacts)
 
             last_substep = substep == self.sim_substeps - 1
@@ -215,6 +227,9 @@ class Example:
         self.sim_time += self.frame_dt
 
     def test_final(self):
+        if self.solver_type == "ipc":
+            self._test_final_ipc()
+            return
         self.sphere_pos[2] = 0.5
         sphere_q = wp.transform(self.sphere_pos, wp.quat_identity())
         newton.examples.test_body_state(
@@ -283,6 +298,23 @@ class Example:
             if int(self.contacts.rigid_contact_count.numpy()[0]) == 0:
                 raise ValueError("Kamino did not export contacts for visualization")
 
+    def _test_final_ipc(self):
+        """The rest poses of test_final, with SolverIPC's barrier gap: a resting shape stays up to its barrier distance
+        d_hat (at most 0.01 m) above the ground, so its height may exceed the rest height by that much."""
+        body_q = self.state_0.body_q.numpy()
+        # body: (name, rest height, tolerance of the position and the rotation)
+        rest = {0: ("sphere", 0.5, 2e-4), 1: ("ellipsoid", 0.25, 2e-2), 2: ("capsule", 1.0, 2e-4)}
+        rest.update({3: ("cylinder", 0.6, 1e-4), 4: ("box", 0.25, 0.1)})
+        start = (self.sphere_pos, self.ellipsoid_pos, self.capsule_pos, self.cylinder_pos, self.box_pos)
+        for body, (name, height, atol) in rest.items():
+            q = body_q[body]
+            xy_atol = 0.01 if name == "cylinder" else atol
+            assert np.all(np.abs(q[:2] - np.array(start[body])[:2]) < xy_atol), f"{name} slid: {q}"
+            assert height - atol < q[2] < height + atol + 0.01, f"{name} not at rest height {height}: {q}"
+            assert np.all(np.abs(q[3:] - np.array([0.0, 0.0, 0.0, 1.0])) < atol), f"{name} turned: {q}"
+        bunny = body_q[5]
+        assert bunny[2] > -0.05 and abs(bunny[0]) < 0.1 and abs(bunny[1] - 4.0) < 0.1, f"bunny moved: {bunny}"
+
     def render(self):
         self.viewer.begin_frame(self.sim_time)
         self.viewer.log_state(self.state_0)
@@ -298,8 +330,8 @@ if __name__ == "__main__":
         "--solver",
         type=str,
         default="xpbd",
-        choices=["vbd", "xpbd", "kamino"],
-        help="Solver type: xpbd (default), vbd, or kamino",
+        choices=["vbd", "xpbd", "kamino", "ipc"],
+        help="Solver type: xpbd (default), vbd, kamino, or ipc",
     )
 
     viewer, args = newton.examples.init(parser)

@@ -13,6 +13,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cloth_bending`
+- `python -m newton.examples cloth_bending --solver ipc`
 """
 
 import numpy as np
@@ -37,6 +38,7 @@ class Example:
         self.iterations = 10
 
         self.viewer = viewer
+        self.solver_type = getattr(args, "solver", "vbd")
 
         usd_stage = Usd.Stage.Open(newton.examples.get_asset("curvedSurface.usd"))
         usd_prim = usd_stage.GetPrimAtPath("/root/cloth")
@@ -80,23 +82,31 @@ class Example:
         self.model.soft_contact_kd = contact_kd
         self.model.soft_contact_mu = contact_mu
 
-        # The solver owns the collision pipeline: it runs rigid and particle-shape
-        # detection itself at every step and writes soft self-contact results into
-        # its own contacts buffer (solver.contacts).
-        self.collision_pipeline = newton.CollisionPipeline(
-            self.model,
-            broad_phase="nxn",
-            soft_contact_gap=0.1,
-        )
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts. Its contact has no damping of its own: "material" damps it with the
+            # shapes' and particles' kd, as Newton's other solvers do (the cloth would otherwise roll away on landing)
+            self.collision_pipeline = None
+            self.solver = newton.solvers.SolverIPC(
+                self.model, newton.solvers.SolverIPC.Config(contact_damping="material")
+            )
+        else:
+            # The solver owns the collision pipeline: it runs rigid and particle-shape
+            # detection itself at every step and writes soft self-contact results into
+            # its own contacts buffer (solver.contacts).
+            self.collision_pipeline = newton.CollisionPipeline(
+                self.model,
+                broad_phase="nxn",
+                soft_contact_gap=0.1,
+            )
 
-        self.solver = newton.solvers.SolverVBD(
-            self.model,
-            iterations=self.iterations,
-            particle_enable_self_contact=True,
-            particle_self_contact_margin=0.2,
-            particle_self_contact_gap=0.15,
-            collision_pipeline=self.collision_pipeline,
-        )
+            self.solver = newton.solvers.SolverVBD(
+                self.model,
+                iterations=self.iterations,
+                particle_enable_self_contact=True,
+                particle_self_contact_margin=0.2,
+                particle_self_contact_gap=0.15,
+                collision_pipeline=self.collision_pipeline,
+            )
 
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
@@ -107,6 +117,10 @@ class Example:
         self.capture()
 
     def capture(self):
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "ipc":
+            self.graph = None
+            return
         with wp.ScopedCapture() as capture:
             self.simulate()
         self.graph = capture.graph
@@ -172,7 +186,9 @@ class Example:
 
 if __name__ == "__main__":
     # Parse arguments and initialize viewer
-    viewer, args = newton.examples.init()
+    parser = newton.examples.create_parser()
+    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cloth solver.")
+    viewer, args = newton.examples.init(parser)
 
     # Create viewer and run
     newton.examples.run(Example(viewer, args), args)

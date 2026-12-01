@@ -14,6 +14,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cloth_stiff_material_hanging`
+- `python -m newton.examples cloth_stiff_material_hanging --solver ipc`
 """
 
 import os
@@ -31,6 +32,7 @@ from newton import ParticleFlags
 
 class Example:
     def __init__(self, viewer, args=None):
+        self.solver_type = getattr(args, "solver", "vbd")
         self.fps = 60
         self.frame_dt = 1.0 / self.fps
 
@@ -86,27 +88,40 @@ class Example:
             flags[fixed_vertex_id] = flags[fixed_vertex_id] & ~ParticleFlags.ACTIVE
         self.model.particle_flags = wp.array(flags)
 
-        self.solver = newton.solvers.SolverVBD(
-            model=self.model,
-            iterations=self.iterations,
-            particle_enable_self_contact=False,
-            particle_self_contact_margin=0.002,
-            particle_self_contact_gap=0.0015,
-        )
+        if self.solver_type == "ipc":
+            # Match SolverVBD's particle_enable_self_contact=False and use MAS for the stiff (tri_ke=1e8) membrane.
+            self.solver = newton.solvers.SolverIPC(
+                self.model,
+                newton.solvers.SolverIPC.Config(pcg_preconditioner="mas", contact_mesh_self_collision=False),
+            )
+        else:
+            self.solver = newton.solvers.SolverVBD(
+                model=self.model,
+                iterations=self.iterations,
+                particle_enable_self_contact=False,
+                particle_self_contact_margin=0.002,
+                particle_self_contact_gap=0.0015,
+            )
 
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
 
-        self.collision_pipeline = newton.CollisionPipeline(self.model)
-        self.contacts = self.collision_pipeline.contacts()
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts
+            self.collision_pipeline = None
+            self.contacts = None
+        else:
+            self.collision_pipeline = newton.CollisionPipeline(self.model)
+            self.contacts = self.collision_pipeline.contacts()
 
         self.viewer.set_model(self.model)
 
         self.capture()
 
     def capture(self):
-        if wp.get_device().is_cuda:
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if wp.get_device().is_cuda and self.solver_type != "ipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -119,7 +134,8 @@ class Example:
 
             self.viewer.apply_forces(self.state_0)
 
-            self.collision_pipeline.collide(self.state_0, self.contacts)
+            if self.collision_pipeline is not None:
+                self.collision_pipeline.collide(self.state_0, self.contacts)
             self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
 
             self.state_0, self.state_1 = self.state_1, self.state_0
@@ -159,12 +175,14 @@ class Example:
     def render(self):
         self.viewer.begin_frame(self.sim_time)
         self.viewer.log_state(self.state_0)
-        self.viewer.log_contacts(self.contacts, self.state_0)
+        if self.contacts is not None:
+            self.viewer.log_contacts(self.contacts, self.state_0)
         self.viewer.end_frame()
 
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
+    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cloth solver.")
 
     viewer, args = newton.examples.init(parser)
 

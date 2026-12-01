@@ -21,6 +21,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cloth_poker_cards`
+- `python -m newton.examples cloth_poker_cards --solver ipc`
 """
 
 import numpy as np
@@ -45,6 +46,7 @@ CARD_COLOR_PALETTE = (
 class Example:
     def __init__(self, viewer, args):
         self.viewer = viewer
+        self.solver_type = getattr(args, "solver", "vbd")
         self.sim_time = 0.0
 
         # Simulation parameters
@@ -206,17 +208,21 @@ class Example:
         self.model.soft_contact_kd = 1.0e2  # Contact damping
         self.model.soft_contact_mu = 0.3  # Friction coefficient
 
-        # Create VBD solver with self-contact enabled
-        self.solver = newton.solvers.SolverVBD(
-            model=self.model,
-            iterations=self.iterations,
-            particle_enable_self_contact=True,
-            particle_self_contact_margin=0.001,  # m (0.1 cm)
-            particle_self_contact_gap=0.0005,  # m (0.05 cm)
-            particle_topological_contact_filter_threshold=2,
-            particle_rest_shape_contact_exclusion_radius=0.0,  # m (0.5 cm)
-            rigid_body_particle_contact_buffer_size=1024,
-        )
+        # Create the solver (VBD with self-contact enabled)
+        if self.solver_type == "ipc":
+            # The cards start card_spacing_z apart: SolverIPC's default barrier distance d_hat stays below that gap
+            self.solver = newton.solvers.SolverIPC(self.model)
+        else:
+            self.solver = newton.solvers.SolverVBD(
+                model=self.model,
+                iterations=self.iterations,
+                particle_enable_self_contact=True,
+                particle_self_contact_margin=0.001,  # m (0.1 cm)
+                particle_self_contact_gap=0.0005,  # m (0.05 cm)
+                particle_topological_contact_filter_threshold=2,
+                particle_rest_shape_contact_exclusion_radius=0.0,  # m (0.5 cm)
+                rigid_body_particle_contact_buffer_size=1024,
+            )
 
         # Create states
         self.state_0 = self.model.state()
@@ -226,13 +232,17 @@ class Example:
         # Track sphere position for kinematic animation
         self.sphere_current_x = self.sphere_start_x
 
-        # Create collision pipeline for ground and cube contact
-        self.collision_pipeline = newton.CollisionPipeline(
-            self.model,
-            broad_phase="nxn",
-            soft_contact_gap=0.005,  # m (0.5 cm)
-        )
-        self.contacts = self.collision_pipeline.contacts()
+        # Create collision pipeline for ground and cube contact (SolverIPC finds its own contacts)
+        if self.solver_type == "ipc":
+            self.collision_pipeline = None
+            self.contacts = None
+        else:
+            self.collision_pipeline = newton.CollisionPipeline(
+                self.model,
+                broad_phase="nxn",
+                soft_contact_gap=0.005,  # m (0.5 cm)
+            )
+            self.contacts = self.collision_pipeline.contacts()
 
         self.viewer.set_model(self.model)
 
@@ -269,7 +279,8 @@ class Example:
             self.state_0.body_q = wp.array(body_q, dtype=wp.transform)
 
             # Collision detection
-            self.collision_pipeline.collide(self.state_0, self.contacts)
+            if self.collision_pipeline is not None:
+                self.collision_pipeline.collide(self.state_0, self.contacts)
 
             # Solver step
             self.solver.step(
@@ -316,6 +327,7 @@ class Example:
 if __name__ == "__main__":
     # Create parser with base arguments
     parser = newton.examples.create_parser()
+    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cloth solver.")
 
     # Parse arguments and initialize viewer
     viewer, args = newton.examples.init(parser)

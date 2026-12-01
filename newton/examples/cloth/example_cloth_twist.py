@@ -14,6 +14,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cloth_twist`
+- `python -m newton.examples cloth_twist --solver ipc`
 """
 
 import math
@@ -137,6 +138,7 @@ class Example:
 
         # save a reference to the viewer
         self.viewer = viewer
+        self.solver_type = getattr(args, "solver", "vbd")
 
         usd_stage = Usd.Stage.Open(os.path.join(warp.examples.get_asset_directory(), "square_cloth.usd"))
         usd_prim = usd_stage.GetPrimAtPath("/root/cloth/cloth")
@@ -181,23 +183,32 @@ class Example:
 
             self.model.particle_flags = wp.array(flags)
 
-        self.solver = newton.solvers.SolverVBD(
-            self.model,
-            iterations=self.iterations,
-            particle_enable_self_contact=True,
-            particle_self_contact_margin=0.002,
-            particle_self_contact_gap=0.0015,
-            # Tight twisting exceeds the default buffer capacities (measured
-            # peak demand: 49 vertex / 104 edge pairs); overflow drops pairs.
-            particle_vertex_contact_buffer_size=64,
-            particle_edge_contact_buffer_size=128,
-        )
+        if self.solver_type == "ipc":
+            # SolverIPC handles the cloth's self-contact with its barrier
+            self.solver = newton.solvers.SolverIPC(self.model)
+        else:
+            self.solver = newton.solvers.SolverVBD(
+                self.model,
+                iterations=self.iterations,
+                particle_enable_self_contact=True,
+                particle_self_contact_margin=0.002,
+                particle_self_contact_gap=0.0015,
+                # Tight twisting exceeds the default buffer capacities (measured
+                # peak demand: 49 vertex / 104 edge pairs); overflow drops pairs.
+                particle_vertex_contact_buffer_size=64,
+                particle_edge_contact_buffer_size=128,
+            )
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
 
-        self.collision_pipeline = newton.CollisionPipeline(self.model)
-        self.contacts = self.collision_pipeline.contacts()
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts
+            self.collision_pipeline = None
+            self.contacts = None
+        else:
+            self.collision_pipeline = newton.CollisionPipeline(self.model)
+            self.contacts = self.collision_pipeline.contacts()
 
         rot_axes = [[0, 1, 0]] * len(right_side) + [[0, -1, 0]] * len(left_side)
 
@@ -233,13 +244,17 @@ class Example:
 
     def capture(self):
         self.graph = None
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "ipc":
+            return
         with wp.ScopedCapture() as capture:
             self.simulate()
         self.graph = capture.graph
 
     def simulate(self):
-        self.collision_pipeline.collide(self.state_0, self.contacts)
-        self.solver.rebuild_bvh(self.state_0)
+        if self.collision_pipeline is not None:
+            self.collision_pipeline.collide(self.state_0, self.contacts)
+            self.solver.rebuild_bvh(self.state_0)
         for _ in range(self.sim_substeps):
             self.state_0.clear_forces()
 
@@ -307,6 +322,7 @@ class Example:
 if __name__ == "__main__":
     # Parse arguments and initialize viewer
     parser = newton.examples.create_parser()
+    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cloth solver.")
     parser.set_defaults(num_frames=300)
 
     viewer, args = newton.examples.init(parser)

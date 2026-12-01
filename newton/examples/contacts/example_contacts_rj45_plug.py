@@ -18,6 +18,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples contacts_rj45_plug`
+- `python -m newton.examples contacts_rj45_plug --solver ipc`
 """
 
 import dataclasses
@@ -30,7 +31,6 @@ import newton
 import newton.examples
 import newton.usd
 from newton.math import quat_between_vectors_robust
-from newton.solvers import SolverVBD
 
 CONTACT_KE = 1.0e5
 CONTACT_KD = 0.0
@@ -181,6 +181,32 @@ def _align_cable_orientations(
     body_q[bi] = wp.transform(pos, rot_new)
 
 
+def _segment_distance(p0: np.ndarray, p1: np.ndarray, q0: np.ndarray, q1: np.ndarray) -> float:
+    """Distance [m] between the segments ``p0``-``p1`` and ``q0``-``q1`` of nonzero length."""
+    d1, d2, r = p1 - p0, q1 - q0, p0 - q0
+    a, b, c, e, f = d1 @ d1, d1 @ d2, d1 @ r, d2 @ d2, d2 @ r
+    denom = a * e - b * b
+    s = float(np.clip((b * f - c * e) / denom, 0.0, 1.0)) if denom > 1.0e-30 * a * e else 0.0
+    t = (b * s + f) / e
+    if t < 0.0:
+        t, s = 0.0, float(np.clip(-c / a, 0.0, 1.0))
+    elif t > 1.0:
+        t, s = 1.0, float(np.clip((b - c) / a, 0.0, 1.0))
+    return float(np.linalg.norm(p0 + s * d1 - q0 - t * d2))
+
+
+def _overlapping_segments(points, width: float) -> list[tuple[int, int]]:
+    """Pairs ``(i, j)`` of segments of a polyline, not neighbours, whose centerlines come closer than ``width``."""
+    p = np.array([[float(c) for c in point] for point in points])
+    count = len(p) - 1
+    return [
+        (i, j)
+        for i in range(count)
+        for j in range(i + 2, count)
+        if _segment_distance(p[i], p[i + 1], p[j], p[j + 1]) < width
+    ]
+
+
 def _load_mesh(stage, prim_path: str) -> tuple[newton.Mesh, wp.vec3]:
     """Load a mesh from USD, center at prim origin, and build SDF.
 
@@ -230,6 +256,7 @@ def _load_cable_centerline(stage) -> tuple[wp.vec3, ...]:
 
 class Example:
     def __init__(self, viewer, args=None):
+        self.solver_type = getattr(args, "solver", "vbd") if args is not None else "vbd"
         self.fps = 60
         self.frame_dt = 1.0 / self.fps
         self.sim_time = 0.0
@@ -343,6 +370,15 @@ class Example:
                 for conn_shape in connector_shapes:
                     builder.add_shape_collision_filter_pair(cable_shape, conn_shape)
 
+        if self.solver_type == "ipc":
+            # The asset's cable coils through itself: where the coil passes closer than the cable's width, its
+            # capsules overlap at rest. VBD's penalty contact pushes them apart; SolverIPC needs surfaces apart at
+            # the start of every step, so those segments are filtered, as the ones inside the plug are above.
+            for i, j in _overlapping_segments(cable_points, 2.0 * CABLE_RADIUS):
+                for shape_i in builder.body_shapes[rod_bodies[i]]:
+                    for shape_j in builder.body_shapes[rod_bodies[j]]:
+                        builder.add_shape_collision_filter_pair(shape_i, shape_j)
+
         # Lock the kinematic prefix and the far cable end.
         for idx in (*rod_bodies[:CABLE_KINEMATIC_COUNT], rod_bodies[-1]):
             builder.body_mass[idx] = 0.0
@@ -394,16 +430,21 @@ class Example:
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
-        self.collision_pipeline = newton.CollisionPipeline(self.model)
-        self.contacts = self.collision_pipeline.contacts()
-
         self._initial_body_q = self.state_0.body_q.numpy().copy()
 
-        self.solver = SolverVBD(
-            self.model,
-            iterations=12,
-            rigid_body_contact_buffer_size=256,
-        )
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts; the plug moves on its D6 joint of three linear axes
+            self.collision_pipeline = None
+            self.contacts = None
+            self.solver = newton.solvers.SolverIPC(self.model)
+        else:
+            self.collision_pipeline = newton.CollisionPipeline(self.model)
+            self.contacts = self.collision_pipeline.contacts()
+            self.solver = newton.solvers.SolverVBD(
+                self.model,
+                iterations=12,
+                rigid_body_contact_buffer_size=256,
+            )
 
         self._rest_pos = plug_pos
         self.gizmo_tf = wp.transform(plug_pos, wp.quat_identity())
@@ -415,6 +456,10 @@ class Example:
         self.capture()
 
     def capture(self):
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        self.graph = None
+        if self.solver_type == "ipc":
+            return
         with wp.ScopedCapture() as capture:
             self.simulate()
         self.graph = capture.graph
@@ -458,12 +503,17 @@ class Example:
                 ),
                 device=self.model.device,
             )
-            self.collision_pipeline.collide(self.state_0, self.contacts)
+            if self.collision_pipeline is not None:
+                self.collision_pipeline.collide(self.state_0, self.contacts)
             self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
             self.state_0, self.state_1 = self.state_1, self.state_0
 
             # Snap each capsule's +Z to the next capsule's start endpoint so
-            # collision/render geometry follows the deformed centerline.
+            # collision/render geometry follows the deformed centerline. SolverIPC's
+            # rod joints keep the capsules aligned, and a rotation written between its
+            # steps would be a jump of the capsule that can put it through another.
+            if self.solver_type == "ipc":
+                continue
             wp.launch(
                 kernel=_align_cable_orientations,
                 dim=self._cable_align_count,
@@ -492,13 +542,14 @@ class Example:
 
         self.sim_time += self.frame_dt
 
-        counts = self.solver.body_body_contact_counts.numpy()
-        buf = self.solver.body_body_contact_buffer_pre_alloc
-        overflow = np.where(counts > buf)[0]
-        if len(overflow):
-            for i in overflow:
-                label = self.model.body_label[i] if hasattr(self.model, "body_label") else i
-                print(f"[contact overflow] body {label} (idx={i}): {counts[i]} contacts (buffer={buf})")
+        if self.solver_type != "ipc":
+            counts = self.solver.body_body_contact_counts.numpy()
+            buf = self.solver.body_body_contact_buffer_pre_alloc
+            overflow = np.where(counts > buf)[0]
+            if len(overflow):
+                for i in overflow:
+                    label = self.model.body_label[i] if hasattr(self.model, "body_label") else i
+                    print(f"[contact overflow] body {label} (idx={i}): {counts[i]} contacts (buffer={buf})")
 
         # Snap gizmo to the plug when the user isn't dragging it.
         gizmo_active = bool(getattr(self.viewer, "gizmo_is_using", False))
@@ -514,7 +565,8 @@ class Example:
         self.viewer.begin_frame(self.sim_time)
         self.viewer.log_gizmo("plug", self.gizmo_tf, rotate=())
         self.viewer.log_state(self.state_0)
-        self.viewer.log_contacts(self.contacts, self.state_0)
+        if self.contacts is not None:
+            self.viewer.log_contacts(self.contacts, self.state_0)
         self.viewer.end_frame()
 
     def test_final(self):
@@ -527,5 +579,13 @@ class Example:
 
 
 if __name__ == "__main__":
-    viewer, args = newton.examples.init()
+    parser = newton.examples.create_parser()
+    parser.add_argument(
+        "--solver",
+        type=str,
+        choices=["vbd", "ipc"],
+        default="vbd",
+        help="Solver backend to use.",
+    )
+    viewer, args = newton.examples.init(parser)
     newton.examples.run(Example(viewer, args), args)

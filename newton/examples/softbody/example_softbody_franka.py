@@ -11,6 +11,9 @@ simulated with VBD.
 
 The simulation runs in meter scale.
 
+With ``--solver ipc``, SolverIPC simulates the duck and its contact with the arm,
+whose links are kinematic bodies that follow the arm's forward kinematics.
+
 Success criteria:
 - A setup appears with a Franka robotic arm and a table with a rubber duck on it.
 - The Franka arm starts to move and catch the rubber duck, raise it, and then drop it nicely on the
@@ -19,6 +22,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples softbody_franka`
+- `python -m newton.examples softbody_franka --solver ipc`
 """
 
 from __future__ import annotations
@@ -54,6 +58,13 @@ def compute_joint_qd(
     out_qd[i] = (target_q[i] - current_q[i]) * inv_frame_dt
 
 
+@wp.kernel
+def advance_joint_q(joint_q: wp.array[float], joint_qd: wp.array[float], dt: float):
+    # q and qd index alike for the arm's fixed base, as in compute_joint_qd
+    i = wp.tid()
+    joint_q[i] = joint_q[i] + joint_qd[i] * dt
+
+
 class Example:
     def __init__(self, viewer, args=None):
         # simulation parameters (meter scale)
@@ -77,11 +88,19 @@ class Example:
         self.scene = ModelBuilder(gravity=(0.0, 0.0, -9.81))
 
         self.viewer = viewer
+        self.solver_type = getattr(args, "solver", "vbd") if args is not None else "vbd"
 
         # create robot
         franka = ModelBuilder()
         self.create_articulation(franka)
-        self.scene.add_world(franka)
+        self.robot_model = None
+        if self.solver_type == "ipc":
+            # SolverIPC simulates every body of its model, and Newton's kinematic bodies are roots: the arm's links
+            # are kinematic bodies of their own, which follow the forward kinematics of the arm alone (robot_model)
+            self.robot_model = franka.finalize(requires_grad=False)
+            self._add_kinematic_links(self.scene, franka, self.robot_model)
+        else:
+            self.scene.add_world(franka)
 
         # add a table (meter scale)
         table_hx = 0.4
@@ -136,9 +155,26 @@ class Example:
 
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
-        self.target_joint_qd = wp.empty_like(self.state_0.joint_qd)
+        self.ik_model = self.robot_model if self.robot_model is not None else self.model
+        self.target_joint_qd = wp.zeros(self.ik_model.joint_dof_count, dtype=float)
 
         self.control = self.model.control()
+        self.sim_time = 0.0
+
+        # IK solver setup
+        self.set_up_ik()
+
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts and steps eagerly: only an eager step grows its contact lists and
+            # raises when it fails
+            self.solver = newton.solvers.SolverIPC(self.model)
+            self.robot_q = wp.clone(self.robot_model.joint_q)
+            self.robot_state = self.robot_model.state()
+            self.viewer.set_model(self.model)
+            self.viewer.set_camera(wp.vec3(-0.6, 0.6, 1.24), -42.0, -58.0)
+            self._place_arm(self.state_0)
+            self.graph = None
+            return
 
         # collision pipeline for soft body - robot contacts
         self.collision_pipeline = newton.CollisionPipeline(
@@ -147,13 +183,8 @@ class Example:
         )
         self.contacts = self.collision_pipeline.contacts()
 
-        self.sim_time = 0.0
-
         # robot solver (Featherstone as kinematic integrator for body velocities)
         self.robot_solver = SolverFeatherstone(self.model, update_mass_matrix_interval=self.sim_substeps)
-
-        # IK solver setup
-        self.set_up_ik()
 
         # soft body solver
         self.soft_solver = SolverVBD(
@@ -185,16 +216,63 @@ class Example:
         # graph capture for performance
         self.capture()
 
+    @staticmethod
+    def _add_kinematic_links(scene: ModelBuilder, robot: ModelBuilder, robot_model: newton.Model) -> None:
+        """Add a kinematic body of ``scene`` for every link of ``robot``, at the pose of the robot's initial
+        coordinates, with the link's mass and shapes, and the shapes of the robot's base, fixed to the world."""
+        state = robot_model.state()
+        eval_fk(robot_model, robot_model.joint_q, robot_model.joint_qd, state)
+        poses = state.body_q.numpy()
+        for b in range(-1, robot.body_count):
+            body = -1
+            if b >= 0:
+                body = scene.add_body(
+                    xform=wp.transform(*poses[b]),
+                    com=robot.body_com[b],
+                    inertia=robot.body_inertia[b],
+                    mass=robot.body_mass[b],
+                    lock_inertia=True,
+                    is_kinematic=True,
+                    label=robot.body_label[b],
+                )
+            for s in (s for s in range(robot.shape_count) if robot.shape_body[s] == b):
+                cfg = ModelBuilder.ShapeConfig()
+                cfg.flags = robot.shape_flags[s]
+                cfg.density = 0.0
+                cfg.mu = robot.shape_material_mu[s]
+                cfg.collision_group = robot.shape_collision_group[s]
+                cfg.margin = robot.shape_margin[s]
+                cfg.gap = robot.shape_gap[s]
+                scene.add_shape(
+                    body=body,
+                    type=robot.shape_type[s],
+                    xform=robot.shape_transform[s],
+                    cfg=cfg,
+                    scale=robot.shape_scale[s],
+                    src=robot.shape_source[s],
+                    color=robot.shape_color[s],
+                    label=robot.shape_label[s],
+                )
+
+    def _place_arm(self, state: newton.State) -> None:
+        """Write the arm's pose and twist at ``robot_q`` and ``target_joint_qd`` into the kinematic links of
+        ``state``: SolverIPC moves them on at that twist over the step."""
+        eval_fk(self.robot_model, self.robot_q, self.target_joint_qd, self.robot_state)
+        count = self.robot_model.body_count
+        wp.copy(state.body_q, self.robot_state.body_q, count=count)
+        wp.copy(state.body_qd, self.robot_state.body_qd, count=count)
+
     def set_up_ik(self):
         """Set up GPU IK solver for end-effector pose tracking."""
+        model = self.ik_model
         # Evaluate FK to get initial EE transform
-        state = self.model.state()
-        eval_fk(self.model, self.model.joint_q, self.model.joint_qd, state)
+        state = model.state()
+        eval_fk(model, model.joint_q, model.joint_qd, state)
 
         # IK joint coordinates (1 problem, all DOFs)
-        self.n_coords = self.model.joint_coord_count
-        self.n_dofs = self.model.joint_dof_count
-        self.ik_joint_q = wp.array(self.model.joint_q, shape=(1, self.n_coords))
+        self.n_coords = model.joint_coord_count
+        self.n_dofs = model.joint_dof_count
+        self.ik_joint_q = wp.array(model.joint_q, shape=(1, self.n_coords))
 
         # Finger DOF indices (last two)
         self.finger_idx0 = self.n_coords - 2
@@ -226,13 +304,13 @@ class Example:
 
         # Joint limit objective
         self.joint_limits_obj = ik.IKObjectiveJointLimit(
-            joint_limit_lower=self.model.joint_limit_lower,
-            joint_limit_upper=self.model.joint_limit_upper,
+            joint_limit_lower=model.joint_limit_lower,
+            joint_limit_upper=model.joint_limit_upper,
             weight=10.0,
         )
 
         self.ik_solver = ik.IKSolver(
-            model=self.model,
+            model=model,
             n_problems=1,
             objectives=[self.pos_obj, self.rot_obj, self.joint_limits_obj],
             lambda_initial=0.1,
@@ -327,7 +405,34 @@ class Example:
         else:
             self.simulate()
 
+    def simulate_ipc(self):
+        """A frame of SolverIPC: the IK target of the frame, then every substep the arm's links placed where its
+        coordinates are, moving toward the target, and the step."""
+        self.ik_solver.step(self.ik_joint_q, self.ik_joint_q, iterations=self.ik_iters)
+        wp.launch(
+            set_gripper_q,
+            dim=1,
+            inputs=[self.ik_joint_q, self.finger_pos_buf, self.finger_idx0, self.finger_idx1],
+        )
+        wp.copy(self.target_joint_q, self.ik_joint_q, dest_offset=0, src_offset=0, count=self.n_coords)
+        wp.launch(
+            compute_joint_qd,
+            dim=self.n_dofs,
+            inputs=[self.target_joint_q, self.robot_q, self.target_joint_qd, 1.0 / self.frame_dt],
+        )
+        for _step in range(self.sim_substeps):
+            self._place_arm(self.state_0)
+            self.state_0.clear_forces()
+            self.viewer.apply_forces(self.state_0)
+            self.solver.step(self.state_0, self.state_1, self.control, None, self.sim_dt)
+            self.state_0, self.state_1 = self.state_1, self.state_0
+            wp.launch(advance_joint_q, dim=self.n_dofs, inputs=[self.robot_q, self.target_joint_qd, self.sim_dt])
+            self.sim_time += self.sim_dt
+
     def simulate(self):
+        if self.solver_type == "ipc":
+            self.simulate_ipc()
+            return
         # IK solve once per frame (GPU, captured in graph)
         self.ik_solver.step(self.ik_joint_q, self.ik_joint_q, iterations=self.ik_iters)
 
@@ -407,6 +512,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
+    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Soft body solver.")
     parser.set_defaults(num_frames=1000)
     viewer, args = newton.examples.init(parser)
 

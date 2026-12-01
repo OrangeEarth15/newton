@@ -17,6 +17,7 @@ Runs:
 - `python -m newton.examples robot_ur10 --world-count 16`
   - 16 UR10 robotic arms appear.
 - `python -m newton.examples robot_ur10 --solver kamino`
+- `python -m newton.examples robot_ur10 --solver ipc`
 """
 
 import numpy as np
@@ -66,7 +67,7 @@ class Example:
         self.solver_type = args.solver
         self.world_count = args.world_count
         if self.world_count is None:
-            self.world_count = 4 if self.solver_type == "kamino" else 100
+            self.world_count = 4 if self.solver_type in ("kamino", "ipc") else 100
 
         self.viewer = viewer
 
@@ -90,6 +91,12 @@ class Example:
         )
         # create a pedestal
         ur10.add_shape_cylinder(-1, xform=wp.transform(wp.vec3(0, 0, height / 2)), half_height=height / 2, radius=0.08)
+
+        if self.solver_type == "ipc":
+            # MuJoCo runs this example without contact (disable_contacts=True), and the random joint configurations
+            # below put some arms through their pedestals, a start SolverIPC refuses: the arms collide with nothing
+            for shape in range(ur10.shape_count):
+                ur10.shape_flags[shape] &= ~newton.ShapeFlags.COLLIDE_SHAPES
 
         for i in range(len(ur10.joint_target_ke)):
             ur10.joint_target_ke[i] = 500
@@ -163,6 +170,8 @@ class Example:
             solver_config.scc.max_alternating_iterations = 8
             solver_config.scc.bilateral_solve_interval = 8
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
+        elif self.solver_type == "ipc":
+            self.solver = newton.solvers.SolverIPC(self.model)
         else:
             self.solver = newton.solvers.SolverMuJoCo(self.model, disable_contacts=True)
 
@@ -172,6 +181,9 @@ class Example:
 
     def capture(self):
         self.graph = None
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "ipc":
+            return
         with wp.ScopedCapture() as capture:
             self.simulate()
         self.graph = capture.graph
@@ -220,7 +232,7 @@ class Example:
     def create_parser():
         parser = newton.examples.create_parser()
         newton.examples.add_world_count_arg(parser)
-        parser.add_argument("--solver", choices=["mujoco", "kamino"], default="mujoco")
+        parser.add_argument("--solver", choices=["mujoco", "kamino", "ipc"], default="mujoco")
         parser.set_defaults(world_count=None)
         return parser
 

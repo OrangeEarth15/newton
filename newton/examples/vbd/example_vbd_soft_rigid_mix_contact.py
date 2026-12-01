@@ -18,6 +18,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples vbd_soft_rigid_mix_contact`
+- `python -m newton.examples vbd_soft_rigid_mix_contact --solver ipc`
 """
 
 import os
@@ -301,7 +302,7 @@ def build_model(builder, params, seed=42):
     }
 
 
-def setup_sim(builder, info, params):
+def setup_sim(builder, info, params, solver_type="vbd"):
     model = builder.finalize()
     model.soft_contact_ke = params["soft_contact_ke"]
     model.soft_contact_kd = params["soft_contact_kd"]
@@ -318,6 +319,9 @@ def setup_sim(builder, info, params):
     pinned_original = wp.array(pq[top_idx].copy(), dtype=wp.vec3)
 
     pr = info["particle_radius"]
+    if solver_type == "ipc":
+        # SolverIPC finds its own contacts
+        return model, newton.solvers.SolverIPC(model), None, pinned_indices, pinned_original
     solver = newton.solvers.SolverVBD(
         model=model,
         iterations=params["solver_iterations"],
@@ -337,6 +341,7 @@ def setup_sim(builder, info, params):
 class Example:
     def __init__(self, viewer, args):
         self.viewer = viewer
+        self.solver_type = getattr(args, "solver", "vbd")
         self.params = PARAMS
         self.sim_time = 0.0
         self.fps = self.params["fps"]
@@ -350,13 +355,13 @@ class Example:
         builder = newton.ModelBuilder(gravity=self.params["gravity"])
         self.info = build_model(builder, self.params, seed=seed)
         self.model, self.solver, self.pipeline, self.pinned_indices, self.pinned_original = setup_sim(
-            builder, self.info, self.params
+            builder, self.info, self.params, self.solver_type
         )
 
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
-        self.contacts = self.pipeline.contacts()
+        self.contacts = None if self.pipeline is None else self.pipeline.contacts()
 
         self.viewer.set_model(self.model)
         if hasattr(self.viewer, "renderer"):
@@ -377,7 +382,8 @@ class Example:
             )
             self.state_0.clear_forces()
             self.viewer.apply_forces(self.state_0)
-            self.pipeline.collide(self.state_0, self.contacts)
+            if self.pipeline is not None:
+                self.pipeline.collide(self.state_0, self.contacts)
             self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
             self.state_0, self.state_1 = self.state_1, self.state_0
 
@@ -412,6 +418,7 @@ class Example:
     def create_parser():
         parser = newton.examples.create_parser()
         parser.add_argument("--seed", type=int, default=42)
+        parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Solver for the cloth and bodies.")
         # Default to the full settle + lift sequence so --test exercises the lift.
         parser.set_defaults(num_frames=PARAMS["settle_frames"] + PARAMS["lift_frames"])
         return parser

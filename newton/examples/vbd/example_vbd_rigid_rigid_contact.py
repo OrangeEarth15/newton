@@ -16,6 +16,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples vbd_rigid_rigid_contact`
+- `python -m newton.examples vbd_rigid_rigid_contact --solver ipc`
 """
 
 import os
@@ -196,14 +197,17 @@ def build_model(builder, params, seed=42):
     }
 
 
-def setup_sim(builder, params):
+def setup_sim(builder, params, solver_type="vbd"):
     model = builder.finalize()
 
-    solver = newton.solvers.SolverVBD(
-        model=model,
-        iterations=params["solver_iterations"],
-        rigid_body_contact_buffer_size=params["rigid_body_contact_buffer_size"],
-    )
+    if solver_type == "ipc":
+        solver = newton.solvers.SolverIPC(model)
+    else:
+        solver = newton.solvers.SolverVBD(
+            model=model,
+            iterations=params["solver_iterations"],
+            rigid_body_contact_buffer_size=params["rigid_body_contact_buffer_size"],
+        )
 
     return model, solver
 
@@ -211,6 +215,7 @@ def setup_sim(builder, params):
 class Example:
     def __init__(self, viewer, args):
         self.viewer = viewer
+        self.solver_type = getattr(args, "solver", "vbd")
         self.params = PARAMS
         self.sim_time = 0.0
         self.fps = self.params["fps"]
@@ -222,13 +227,18 @@ class Example:
         seed = getattr(args, "seed", 42)
         builder = newton.ModelBuilder(gravity=self.params["gravity"])
         self.info = build_model(builder, self.params, seed=seed)
-        self.model, self.solver = setup_sim(builder, self.params)
+        self.model, self.solver = setup_sim(builder, self.params, self.solver_type)
 
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
-        self.collision_pipeline = newton.CollisionPipeline(self.model)
-        self.contacts = self.collision_pipeline.contacts()
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts
+            self.collision_pipeline = None
+            self.contacts = None
+        else:
+            self.collision_pipeline = newton.CollisionPipeline(self.model)
+            self.contacts = self.collision_pipeline.contacts()
 
         self.viewer.set_model(self.model)
         if hasattr(self.viewer, "renderer"):
@@ -238,7 +248,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        if wp.get_device().is_cuda:
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if wp.get_device().is_cuda and self.solver_type != "ipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -249,7 +260,8 @@ class Example:
         for substep in range(self.sim_substeps):
             self.state_0.clear_forces()
             self.viewer.apply_forces(self.state_0)
-            self.collision_pipeline.collide(self.state_0, self.contacts)
+            if self.collision_pipeline is not None:
+                self.collision_pipeline.collide(self.state_0, self.contacts)
             self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
             # With an odd substep count, copy instead of swapping on the last
             # substep so every CUDA graph replay starts from state_0.
@@ -269,7 +281,8 @@ class Example:
     def render(self):
         self.viewer.begin_frame(self.sim_time)
         self.viewer.log_state(self.state_0)
-        self.viewer.log_contacts(self.contacts, self.state_0)
+        if self.contacts is not None:
+            self.viewer.log_contacts(self.contacts, self.state_0)
         self.viewer.end_frame()
 
     def test_final(self):
@@ -292,6 +305,7 @@ class Example:
     def create_parser():
         parser = newton.examples.create_parser()
         parser.add_argument("--seed", type=int, default=42)
+        parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Solver for the rigid bodies.")
         parser.set_defaults(paused=True)
         return parser
 

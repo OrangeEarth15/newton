@@ -24,6 +24,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cable_plectoneme`
+- `python -m newton.examples cable_plectoneme --solver ipc`
 """
 
 import math
@@ -176,7 +177,8 @@ class Example:
 
         self.root_body = self.bodies[0]
         self.tip_body = self.bodies[-1]
-        if self.solver_type == "vbd":
+        if self.solver_type in ("vbd", "ipc"):
+            # the driven endpoints are kinematic: massless bodies whose poses _apply_command writes at every substep
             for body in (self.root_body, self.tip_body):
                 builder.body_mass[body] = 0.0
                 builder.body_inv_mass[body] = 0.0
@@ -193,14 +195,21 @@ class Example:
         builder.color()
         self.model = builder.finalize()
 
-        self.collision_pipeline = newton.CollisionPipeline(self.model, contact_matching="latest")
-        self.contacts = self.collision_pipeline.contacts()
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts
+            self.collision_pipeline = None
+            self.contacts = None
+        else:
+            self.collision_pipeline = newton.CollisionPipeline(self.model, contact_matching="latest")
+            self.contacts = self.collision_pipeline.contacts()
         if self.solver_type == "kamino":
             config = newton.solvers.SolverKamino.Config.from_model(self.model, dynamics_solver="lox")
             config.use_collision_detector = False
             # Integrating the projected twist keeps the strands from passing through each other at peak supercoiling
             config.lox.projected_twist_fraction = 1.0
             self.solver = newton.solvers.SolverKamino(self.model, config=config)
+        elif self.solver_type == "ipc":
+            self.solver = newton.solvers.SolverIPC(self.model)
         else:
             self.solver = newton.solvers.SolverVBD(
                 self.model,
@@ -315,7 +324,8 @@ class Example:
     # ------------------------------------------------------------------
     def capture(self) -> None:
         """Capture the substep loop into a CUDA graph for fast replay."""
-        if self.solver.device.is_cuda:
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver.device.is_cuda and self.solver_type != "ipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -327,7 +337,8 @@ class Example:
             self._apply_command()
             self.state_0.clear_forces()
             self.viewer.apply_forces(self.state_0)
-            self.collision_pipeline.collide(self.state_0, self.contacts)
+            if self.collision_pipeline is not None:
+                self.collision_pipeline.collide(self.state_0, self.contacts)
             if self.solver_type == "vbd":
                 self.solver.set_rigid_history_update(True)
             self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
@@ -349,7 +360,8 @@ class Example:
     def render(self):
         self.viewer.begin_frame(self.sim_time)
         self.viewer.log_state(self.state_0)
-        self.viewer.log_contacts(self.contacts, self.state_0)
+        if self.contacts is not None:
+            self.viewer.log_contacts(self.contacts, self.state_0)
         self.viewer.end_frame()
 
     # ------------------------------------------------------------------
@@ -368,7 +380,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "kamino"], default="vbd", help="Cable dynamics solver.")
+    parser.add_argument("--solver", choices=["vbd", "kamino", "ipc"], default="vbd", help="Cable dynamics solver.")
     parser.add_argument("--iterations", dest="iterations", type=int, default=None)
     parser.add_argument("--substeps", dest="substeps", type=int, default=None)
     parser.set_defaults(num_frames=int(Example.FPS * Example.TOTAL_TIME))

@@ -16,6 +16,9 @@ Runs:
 - `python -m newton.examples adaptive_collision --no-scheduler`
   - The capsule passes through the wall while the bricks remain nearly undisturbed, demonstrating
     the limitation of collision detection once per frame.
+- `python -m newton.examples adaptive_collision --solver ipc`
+  - SolverIPC's continuous collision detection stops the capsule at the wall in every step, without
+    a scheduler, and the capsule disrupts the wall.
 """
 
 from __future__ import annotations
@@ -46,6 +49,7 @@ PROJECTILE_SPEED = 100.0
 PROJECTILE_RADIUS = 0.1
 PROJECTILE_HALF_HEIGHT = 0.2
 PROJECTILE_DENSITY = 1200.0
+IPC_SUBSTEPS = 4
 
 BRICK_COLORS = (
     wp.vec3(0.56, 0.12, 0.07),
@@ -58,9 +62,12 @@ BRICK_COLORS = (
 class Example:
     def __init__(self, viewer, args):
         self.viewer = viewer
-        self.use_scheduler = args.scheduler
+        self.solver_type = getattr(args, "solver", "xpbd")
+        # SolverIPC sweeps every step with continuous collision detection, and needs no scheduler
+        self.use_scheduler = args.scheduler and self.solver_type != "ipc"
         self.frame_dt = 1.0 / FPS
-        self.sim_dt = self.frame_dt / SUBSTEPS
+        self.substeps = IPC_SUBSTEPS if self.solver_type == "ipc" else SUBSTEPS
+        self.sim_dt = self.frame_dt / self.substeps
         self.sim_time = 0.0
 
         builder = newton.ModelBuilder(gravity=wp.vec3(0.0, 0.0, -9.81))
@@ -79,9 +86,10 @@ class Example:
 
         self.brick_bodies = []
         course_pitch = BRICK_HEIGHT + 0.25 * MORTAR_GAP
+        base = 0.0
         brick_pitch = BRICK_LENGTH + MORTAR_GAP
         for course in range(BRICK_COURSES):
-            z = 0.5 * BRICK_HEIGHT + course * course_pitch
+            z = base + 0.5 * BRICK_HEIGHT + course * course_pitch
             if course % 2 == 0:
                 bricks = [(index * brick_pitch, BRICK_LENGTH) for index in range(-2, 3)]
             else:
@@ -139,6 +147,18 @@ class Example:
         self.control = self.model.control()
         self.initial_brick_positions = self.state_0.body_q.numpy()[self.brick_bodies, :3].copy()
 
+        self.viewer.set_model(self.model)
+        self.viewer.set_camera(pos=wp.vec3(-4.5, -5.0, 2.7), pitch=-13.0, yaw=48.0)
+        self.graph = None
+
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts; it steps eagerly: only an eager step grows its contact lists and
+            # raises when it fails
+            self.collision_pipeline = None
+            self.contacts = None
+            self.solver = newton.solvers.SolverIPC(self.model)
+            return
+
         self.collision_pipeline = newton.CollisionPipeline(
             self.model,
             speculative_contact_gap_max=SPECULATIVE_GAP_MAX,
@@ -160,21 +180,18 @@ class Example:
             substeps=SUBSTEPS,
         )
 
-        self.viewer.set_model(self.model)
-        self.viewer.set_camera(pos=wp.vec3(-4.5, -5.0, 2.7), pitch=-13.0, yaw=48.0)
-
         # Preallocate lazy collision-pipeline storage before the pipeline is
         # invoked from a CUDA conditional graph body.
         self._collide(self.state_0, self.frame_dt)
 
-        self.graph = None
         if wp.get_device().is_cuda:
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
 
     def _collide(self, state, collision_dt):
-        self.collision_pipeline.collide(state, self.contacts, dt=collision_dt)
+        if self.collision_pipeline is not None:
+            self.collision_pipeline.collide(state, self.contacts, dt=collision_dt)
 
     def _substep(self, state_in, state_out, dt):
         state_in.clear_forces()
@@ -186,7 +203,7 @@ class Example:
             self.scheduler.step()
         else:
             self._collide(self.state_0, self.frame_dt)
-            for _ in range(SUBSTEPS):
+            for _ in range(self.substeps):
                 self._substep(self.state_0, self.state_1, self.sim_dt)
                 self.state_0, self.state_1 = self.state_1, self.state_0
 
@@ -200,7 +217,8 @@ class Example:
     def render(self):
         self.viewer.begin_frame(self.sim_time)
         self.viewer.log_state(self.state_0)
-        self.viewer.log_contacts(self.contacts, self.state_0)
+        if self.contacts is not None:
+            self.viewer.log_contacts(self.contacts, self.state_0)
         self.viewer.end_frame()
 
     def test_post_step(self):
@@ -215,9 +233,9 @@ class Example:
         brick_positions = body_q[self.brick_bodies, :3]
         max_brick_displacement = float(np.linalg.norm(brick_positions - self.initial_brick_positions, axis=1).max())
         projectile_x = float(body_q[self.projectile_body, 0])
-        if self.use_scheduler:
+        if self.use_scheduler or self.solver_type == "ipc":
             assert max_brick_displacement > 0.2, (
-                f"Scheduled collision detection did not disrupt the brick wall: {max_brick_displacement:.3f} m"
+                f"The projectile did not disrupt the brick wall: {max_brick_displacement:.3f} m"
             )
         else:
             assert projectile_x > 0.5, f"The unscheduled projectile did not pass the wall: x={projectile_x:.3f} m"
@@ -234,6 +252,7 @@ class Example:
             default=True,
             help="Adapt collision-detection frequency to the projectile speed.",
         )
+        parser.add_argument("--solver", choices=["xpbd", "ipc"], default="xpbd", help="Solver for the bricks.")
         return parser
 
 

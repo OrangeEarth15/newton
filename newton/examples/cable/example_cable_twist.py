@@ -16,6 +16,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cable_twist`
+- `python -m newton.examples cable_twist --solver ipc`
 """
 
 import numpy as np
@@ -217,8 +218,11 @@ class Example:
         # Finalize model
         self.model = builder.finalize()
 
-        self.collision_pipeline = newton.CollisionPipeline(self.model)
-        if self.solver_type == "kamino":
+        # SolverIPC finds its own contacts
+        self.collision_pipeline = None if self.solver_type == "ipc" else newton.CollisionPipeline(self.model)
+        if self.solver_type == "ipc":
+            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_type == "kamino":
             config = newton.solvers.SolverKamino.Config.from_model(self.model, dynamics_solver="lox")
             config.use_collision_detector = False
             self.solver = newton.solvers.SolverKamino(self.model, config=config)
@@ -232,7 +236,7 @@ class Example:
         self.state_1 = self.model.state()
         self.control = self.model.control()
 
-        self.contacts = self.collision_pipeline.contacts()
+        self.contacts = None if self.collision_pipeline is None else self.collision_pipeline.contacts()
 
         self.viewer.set_model(self.model)
 
@@ -254,6 +258,10 @@ class Example:
 
     def capture(self):
         """Capture simulation loop into a graph for optimal replay performance."""
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "ipc":
+            self.graph = None
+            return
         with wp.ScopedCapture() as capture:
             self.simulate()
         self.graph = capture.graph
@@ -264,7 +272,7 @@ class Example:
             self.state_0.clear_forces()
 
             # Apply continuous spin to first capsules
-            if self.solver_type == "vbd":
+            if self.solver_type in ("vbd", "ipc"):
                 wp.launch(
                     kernel=spin_first_capsules_kernel,
                     dim=self.kinematic_bodies.shape[0],
@@ -277,7 +285,7 @@ class Example:
 
             # Collision detection and contact refresh cadence.
             refresh_contacts = self.solver_type == "kamino" or (substep % self.update_step_interval) == 0
-            if refresh_contacts:
+            if refresh_contacts and self.collision_pipeline is not None:
                 self.collision_pipeline.collide(self.state_0, self.contacts)
 
             if self.solver_type == "vbd":
@@ -305,7 +313,8 @@ class Example:
         """Render the current simulation state to the viewer."""
         self.viewer.begin_frame(self.sim_time)
         self.viewer.log_state(self.state_0)
-        self.viewer.log_contacts(self.contacts, self.state_0)
+        if self.contacts is not None:
+            self.viewer.log_contacts(self.contacts, self.state_0)
         self.viewer.end_frame()
 
     def test_final(self):
@@ -353,7 +362,7 @@ class Example:
 if __name__ == "__main__":
     # Parse arguments and initialize viewer
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "kamino"], default="vbd", help="Cable dynamics solver.")
+    parser.add_argument("--solver", choices=["vbd", "kamino", "ipc"], default="vbd", help="Cable dynamics solver.")
     viewer, args = newton.examples.init(parser)
 
     # Create example and run

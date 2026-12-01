@@ -24,6 +24,8 @@ Runs:
   - The cables retain a less-pronounced S shape than the default run.
 - `python -m newton.examples cable_bundle_hysteresis --tau 10.0`
   - The cables become mostly straight.
+- `python -m newton.examples cable_bundle_hysteresis --solver ipc`
+  - The cables keep a clear S shape.
 """
 
 import numpy as np
@@ -161,6 +163,7 @@ class Example:
         # Store viewer and arguments
         self.viewer = viewer
         self.args = args
+        self.solver_type = getattr(args, "solver", "vbd")
 
         # CLI-driven configuration. Read here (not from the __main__ block)
         # so the example browser's reset/switch produces a faithful re-run.
@@ -293,21 +296,29 @@ class Example:
 
         # Author positive per-joint Dahl parameters to enable Dahl friction.
         if with_dahl and hasattr(self.model, "vbd"):
-            self.model.vbd.dahl_eps_max.fill_(float(eps_max))
-            self.model.vbd.dahl_tau.fill_(float(tau))
+            # Dahl friction acts on rod joints only: leave the other joints (the cables' free roots) at 0, which
+            # SolverIPC requires and SolverVBD does not read
+            rod = self.model.joint_type.numpy() == int(newton.JointType.ROD)
+            self.model.vbd.dahl_eps_max.assign(np.where(rod, eps_max, 0.0).astype(np.float32))
+            self.model.vbd.dahl_tau.assign(np.where(rod, tau, 0.0).astype(np.float32))
 
-        self.collision_pipeline = newton.CollisionPipeline(self.model)
-        self.solver = newton.solvers.SolverVBD(
-            self.model,
-            iterations=self.sim_iterations,
-        )
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts
+            self.collision_pipeline = None
+            self.solver = newton.solvers.SolverIPC(self.model)
+        else:
+            self.collision_pipeline = newton.CollisionPipeline(self.model)
+            self.solver = newton.solvers.SolverVBD(
+                self.model,
+                iterations=self.sim_iterations,
+            )
 
         # Initialize states and contacts
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
 
-        self.contacts = self.collision_pipeline.contacts()
+        self.contacts = None if self.collision_pipeline is None else self.collision_pipeline.contacts()
         self.viewer.set_model(self.model)
 
         # Obstacle kinematics parameters
@@ -337,6 +348,10 @@ class Example:
 
     def capture(self):
         """Capture the simulation loop into a graph for optimal performance."""
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "ipc":
+            self.graph = None
+            return
         with wp.ScopedCapture() as capture:
             self.simulate()
         self.graph = capture.graph
@@ -380,10 +395,10 @@ class Example:
 
             # Collision detection and contact refresh cadence.
             refresh_contacts = (substep % self.update_step_interval) == 0
-            if refresh_contacts:
-                self.collision_pipeline.collide(self.state_0, self.contacts)
-
-            self.solver.set_rigid_history_update(refresh_contacts)
+            if self.collision_pipeline is not None:
+                if refresh_contacts:
+                    self.collision_pipeline.collide(self.state_0, self.contacts)
+                self.solver.set_rigid_history_update(refresh_contacts)
             self.solver.step(
                 self.state_0,
                 self.state_1,
@@ -410,7 +425,8 @@ class Example:
 
         self.viewer.begin_frame(self.sim_time)
         self.viewer.log_state(self.state_0)
-        self.viewer.log_contacts(self.contacts, self.state_0)
+        if self.contacts is not None:
+            self.viewer.log_contacts(self.contacts, self.state_0)
         self.viewer.end_frame()
 
     def test_final(self):
@@ -451,6 +467,7 @@ class Example:
         parser.add_argument("--no-dahl", action="store_true", help="Disable Dahl friction (purely elastic)")
         parser.add_argument("--eps-max", type=float, default=2.0, help="Maximum plastic strain [rad]")
         parser.add_argument("--tau", type=float, default=0.1, help="Memory decay length [rad]")
+        parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cable dynamics solver.")
         return parser
 
 

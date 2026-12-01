@@ -15,6 +15,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cable_pile`
+- `python -m newton.examples cable_pile --solver ipc`
 """
 
 import math
@@ -45,7 +46,8 @@ class Example:
         self.fps = 60
         self.frame_dt = 1.0 / self.fps
         self.sim_time = 0.0
-        self.sim_substeps = 2 if self.solver_type == "kamino" else 10
+        # Kamino and SolverIPC take larger implicit steps; SolverIPC steps eagerly, without a graph
+        self.sim_substeps = 2 if self.solver_type in ("kamino", "ipc") else 10
         self.sim_iterations = 5
         self.sim_dt = self.frame_dt / self.sim_substeps
 
@@ -167,11 +169,18 @@ class Example:
         builder.color()
 
         self.model = builder.finalize()
-        # Size persistent contact history before graph capture.
-        self.collision_pipeline = newton.CollisionPipeline(self.model, contact_matching="sticky")
-        self.contacts = self.collision_pipeline.contacts()
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts
+            self.collision_pipeline = None
+            self.contacts = None
+        else:
+            # Size persistent contact history before graph capture.
+            self.collision_pipeline = newton.CollisionPipeline(self.model, contact_matching="sticky")
+            self.contacts = self.collision_pipeline.contacts()
 
-        if self.solver_type == "kamino":
+        if self.solver_type == "ipc":
+            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_type == "kamino":
             config = newton.solvers.SolverKamino.Config.from_model(self.model, dynamics_solver="lox")
             config.use_collision_detector = False
             self.solver = newton.solvers.SolverKamino(self.model, config=config)
@@ -195,6 +204,10 @@ class Example:
 
     def capture(self):
         """Capture simulation loop into a graph for optimal performance."""
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "ipc":
+            self.graph = None
+            return
         with wp.ScopedCapture() as cap:
             self.simulate()
         self.graph = cap.graph
@@ -204,7 +217,8 @@ class Example:
         for _substep in range(self.sim_substeps):
             self.state_0.clear_forces()
             self.viewer.apply_forces(self.state_0)
-            self.collision_pipeline.collide(self.state_0, self.contacts)
+            if self.collision_pipeline is not None:
+                self.collision_pipeline.collide(self.state_0, self.contacts)
 
             self.solver.step(
                 self.state_0,
@@ -229,7 +243,8 @@ class Example:
         """Render the current simulation state to the viewer."""
         self.viewer.begin_frame(self.sim_time)
         self.viewer.log_state(self.state_0)
-        self.viewer.log_contacts(self.contacts, self.state_0)
+        if self.contacts is not None:
+            self.viewer.log_contacts(self.contacts, self.state_0)
         self.viewer.end_frame()
 
     def test_final(self):
@@ -266,6 +281,6 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "kamino"], default="vbd", help="Cable dynamics solver.")
+    parser.add_argument("--solver", choices=["vbd", "kamino", "ipc"], default="vbd", help="Cable dynamics solver.")
     viewer, args = newton.examples.init(parser)
     newton.examples.run(Example(viewer, args), args)

@@ -246,14 +246,17 @@ class Example:
         return colors[name]
 
     def _configure_dahl_attributes(self) -> None:
+        # Dahl friction acts on rod joints only: leave the other joints (the cantilevers' roots) at 0, which
+        # SolverIPC requires and SolverVBD does not read
+        rod = self.model.joint_type.numpy() == int(newton.JointType.ROD)
         eps_max = np.zeros(self.model.joint_count, dtype=np.float32)
-        tau = np.full(self.model.joint_count, 1.0, dtype=np.float32)
+        tau = np.where(rod, 1.0, 0.0).astype(np.float32)
         for case in self.cases:
             if not case["has_dahl"]:
                 continue
             s, e = case["joint_range"]
-            eps_max[s:e] = self.DAHL_EPS_MAX
-            tau[s:e] = self.DAHL_TAU
+            eps_max[s:e] = np.where(rod[s:e], self.DAHL_EPS_MAX, 0.0)
+            tau[s:e] = np.where(rod[s:e], self.DAHL_TAU, 0.0)
         self.model.vbd.dahl_eps_max.assign(eps_max)
         self.model.vbd.dahl_tau.assign(tau)
 

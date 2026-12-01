@@ -14,6 +14,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples newton_cradle`
+- `python -m newton.examples newton_cradle --solver ipc`
 """
 
 from __future__ import annotations
@@ -38,9 +39,10 @@ SUBSTEPS = {
     "mujoco": 10,
     "featherstone": 20,
     "kamino": 5,
+    "ipc": 10,
 }
-SOLVER_CHOICES = ("xpbd", "vbd", "mujoco", "featherstone", "kamino")
-NATIVE_CONTACT_SOLVERS = {"mujoco", "kamino"}
+SOLVER_CHOICES = ("xpbd", "vbd", "mujoco", "featherstone", "kamino", "ipc")
+NATIVE_CONTACT_SOLVERS = {"mujoco", "kamino", "ipc"}
 
 
 class Example:
@@ -62,12 +64,13 @@ class Example:
         builder.default_shape_cfg.mu = 2.0e-5 if self.solver_name == "mujoco" else 0.0
         builder.default_shape_cfg.restitution = 1.0
 
-        total_width = (NUM_BALLS - 1) * 2.0 * BALL_RADIUS
+        pitch = 2.0 * BALL_RADIUS
+        total_width = (NUM_BALLS - 1) * pitch
         x_start = -0.5 * total_width
         joint_indices = []
 
         for i in range(NUM_BALLS):
-            pivot_x = x_start + i * 2.0 * BALL_RADIUS
+            pivot_x = x_start + i * pitch
             angle = INITIAL_ANGLE if i == 0 else 0.0
             ball_pos = wp.vec3(
                 pivot_x + STRING_LENGTH * math.sin(angle),
@@ -157,6 +160,8 @@ class Example:
             solver_config = newton.solvers.SolverKamino.Config.from_model(self.model)
             solver_config.use_collision_detector = True
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
+        elif self.solver_name == "ipc":
+            self.solver = newton.solvers.SolverIPC(self.model)
         else:
             raise ValueError(f"Unknown solver: {self.solver_name}")
         self.state_0 = self.model.state()
@@ -169,7 +174,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        if wp.get_device().is_cuda:
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if wp.get_device().is_cuda and self.solver_name != "ipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph

@@ -18,7 +18,7 @@ where mu = tri_ke, lmbd_nh = tri_ka + tri_ke, and Poisson ratio
 nu = tri_ka / (tri_ka + 2 * tri_ke).
 
 The example validates the Neo-Hookean membrane against the StableNH
-closed-form prediction.
+closed-form prediction for both SolverVBD and SolverIPC (``--solver ipc``).
 
 Success criteria:
 - 5 blue-and-white checkerboard sheets are oriented so that they are parallel to the ground plane.
@@ -28,6 +28,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cloth_stiff_material_stretch`
+- `python -m newton.examples cloth_stiff_material_stretch --solver ipc`
 """
 
 import numpy as np
@@ -85,6 +86,7 @@ class Example:
 
     def __init__(self, viewer, args=None):
         self.viewer = viewer
+        self.solver_type = getattr(args, "solver", "vbd")
         self.fps = 60
         self.frame_dt = 1.0 / self.fps
         self.sim_substeps = 10
@@ -137,17 +139,25 @@ class Example:
         # Disable gravity — pure stretch experiment.
         self.model.set_gravity((0.0, 0.0, 0.0))
 
-        self.solver = newton.solvers.SolverVBD(
-            model=self.model,
-            iterations=self.iterations,
-            particle_enable_self_contact=False,
-        )
+        if self.solver_type == "ipc":
+            self.solver = newton.solvers.SolverIPC(self.model)
+        else:
+            self.solver = newton.solvers.SolverVBD(
+                model=self.model,
+                iterations=self.iterations,
+                particle_enable_self_contact=False,
+            )
 
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
-        self.collision_pipeline = newton.CollisionPipeline(self.model)
-        self.contacts = self.collision_pipeline.contacts()
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts
+            self.collision_pipeline = None
+            self.contacts = None
+        else:
+            self.collision_pipeline = newton.CollisionPipeline(self.model)
+            self.contacts = self.collision_pipeline.contacts()
 
         # Right edge starts unstretched and is ramped to STRETCH * rest_side
         # over RAMP_FRAMES — easing avoids the instant force spike that breaks
@@ -161,7 +171,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        if wp.get_device().is_cuda:
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if wp.get_device().is_cuda and self.solver_type != "ipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -172,7 +183,8 @@ class Example:
         for _ in range(self.sim_substeps):
             self.state_0.clear_forces()
             self.viewer.apply_forces(self.state_0)
-            self.collision_pipeline.collide(self.state_0, self.contacts)
+            if self.collision_pipeline is not None:
+                self.collision_pipeline.collide(self.state_0, self.contacts)
             self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
             self.state_0, self.state_1 = self.state_1, self.state_0
 
@@ -243,7 +255,7 @@ class Example:
         )
 
         # Area-preservation regression: each sheet's measured area should be
-        # within 10% of the closed-form NH prediction.
+        # within 10% of the closed-form StableNH prediction (for both VBD and IPC).
         measured = self.measure_area_ratios()
         for nu, m in zip(self.POISSON_RATIOS, measured, strict=True):
             theory = _theoretical_area_ratio(self.STRETCH, nu)
@@ -253,12 +265,14 @@ class Example:
     def render(self):
         self.viewer.begin_frame(self.sim_time)
         self.viewer.log_state(self.state_0)
-        self.viewer.log_contacts(self.contacts, self.state_0)
+        if self.contacts is not None:
+            self.viewer.log_contacts(self.contacts, self.state_0)
         self.viewer.end_frame()
 
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
+    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cloth solver.")
     viewer, args = newton.examples.init(parser)
     example = Example(viewer=viewer, args=args)
     newton.examples.run(example, args)

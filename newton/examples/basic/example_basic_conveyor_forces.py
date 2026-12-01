@@ -23,6 +23,7 @@ Runs:
 - `python -m newton.examples basic_conveyor_forces --solver kamino`
 - `python -m newton.examples basic_conveyor_forces --solver mujoco`
 - `python -m newton.examples basic_conveyor_forces --solver vbd`
+- `python -m newton.examples basic_conveyor_forces --solver ipc`
 """
 
 import math
@@ -444,7 +445,7 @@ class ConveyorForceModel:
 
     def __init__(self, model: newton.Model, solver_type: str = "xpbd"):
         """Initialize a conveyor driver for a model and solver type."""
-        if solver_type not in {"xpbd", "vbd", "mujoco", "kamino"}:
+        if solver_type not in {"xpbd", "vbd", "mujoco", "kamino", "ipc"}:
             raise ValueError(f"Unsupported solver type: {solver_type!r}")
 
         self.model = model
@@ -929,7 +930,7 @@ class Example:
                     builder.shape_material_mu[shape] = MUJOCO_MIN_FRICTION
                     builder.shape_material_mu_torsional[shape] = 0.0
                     builder.shape_material_mu_rolling[shape] = 0.0
-        elif self.solver_type in {"xpbd", "kamino"}:
+        elif self.solver_type in {"xpbd", "kamino", "ipc"}:
             # These solvers mix both shape coefficients, so both sides of a belt
             # contact must be frictionless to leave tangential drive to the conveyor.
             for shape, body in enumerate(builder.shape_body):
@@ -969,6 +970,9 @@ class Example:
             solver_config.scc.max_alternating_iterations = 4
             solver_config.scc.bilateral_solve_interval = 4
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
+        elif self.solver_type == "ipc":
+            # SolverIPC finds its own contacts and writes them into the Contacts of its step (CONTACT_F).
+            self.solver = newton.solvers.SolverIPC(self.model)
         else:
             self.solver = newton.solvers.SolverXPBD(self.model, iterations=XPBD_ITERATIONS)
 
@@ -978,7 +982,7 @@ class Example:
         self.collision_pipeline = newton.CollisionPipeline(
             self.model,
             broad_phase="explicit",
-            rigid_contact_max=self.solver.get_max_contact_count() if self.solver_type == "mujoco" else None,
+            rigid_contact_max=self.solver.get_max_contact_count() if self.solver_type in {"mujoco", "ipc"} else None,
         )
         self.contacts = self.collision_pipeline.contacts()
         self.solver_observables = self.solver.observables(
@@ -1167,7 +1171,8 @@ class Example:
             # Add the wrench the conveyor computed from the previous step's contacts.
             self.conveyor.apply(self.state_0)
 
-            self.collision_pipeline.collide(self.state_0, self.contacts)
+            if self.solver_type != "ipc":
+                self.collision_pipeline.collide(self.state_0, self.contacts)
             self.solver.step(
                 self.state_0,
                 self.state_1,
@@ -1255,7 +1260,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--solver",
         type=str,
-        choices=["xpbd", "vbd", "mujoco", "kamino"],
+        choices=["xpbd", "vbd", "mujoco", "kamino", "ipc"],
         default="xpbd",
         help="Solver backend to use.",
     )

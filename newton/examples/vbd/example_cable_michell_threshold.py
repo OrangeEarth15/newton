@@ -25,9 +25,14 @@ Success criteria:
 - The above-threshold dynamic sweep develops a visible out-of-plane writhe response.
 - Rings remain finite and connected; neither the post-buckling shape nor amplitude is required to
   vary monotonically with stiffness.
+- With SolverIPC, whose contact keeps a ring from passing through itself, a buckled ring folds
+  into a nearly flat figure-eight: its coplanarity stays small while its writhe carries most of
+  the imposed turn. The IPC run therefore judges the writhe itself: every clearly supercritical
+  ring ends with |Wr| above one half.
 
 Runs:
 - `python -m newton.examples cable_michell_threshold`
+- `python -m newton.examples cable_michell_threshold --solver ipc`
 """
 
 import math
@@ -54,6 +59,32 @@ def _cable_coplanarity(points) -> float:
     return float(3.0 * max(float(eigvals[0]), 0.0) / trace)
 
 
+def _closed_curve_writhe(points) -> float:
+    """Writhe of the closed polygon through ``points``, in turns (Klenin and Langowski's exact discrete Gauss integral).
+
+    0 for a planar curve without crossings; a curve folded flat onto itself has about the signed count of its
+    crossings.
+    """
+    p = np.asarray(points, dtype=np.float64)
+    n = len(p)
+    if n < 4:
+        return 0.0
+    i, j = np.triu_indices(n, 2)
+    keep = ~((i == 0) & (j == n - 1))  # neighbouring segments across the closure
+    i, j = i[keep], j[keep]
+    p1, p2, p3, p4 = p[i], p[(i + 1) % n], p[j], p[(j + 1) % n]
+    r13, r14, r23, r24 = p3 - p1, p4 - p1, p3 - p2, p4 - p2
+    normals = [np.cross(r13, r14), np.cross(r14, r24), np.cross(r24, r23), np.cross(r23, r13)]
+    for k, v in enumerate(normals):
+        length = np.linalg.norm(v, axis=1, keepdims=True)
+        normals[k] = np.divide(v, length, out=np.zeros_like(v), where=length > 1.0e-15)
+    omega = sum(
+        np.arcsin(np.clip(np.einsum("ij,ij->i", normals[k], normals[(k + 1) % 4]), -1.0, 1.0)) for k in range(4)
+    )
+    sign = np.sign(np.einsum("ij,ij->i", np.cross(p4 - p3, p2 - p1), r13))
+    return float(np.sum(omega * sign) / (2.0 * math.pi))
+
+
 class Example:
     NUM_SEGMENTS = 48
     RING_RADIUS = 0.55
@@ -70,15 +101,21 @@ class Example:
     TWIST_TO_BEND_RATIOS = (1.5, 2.2, 2.7, 3.0, 3.3, 4.2, 6.0)
     CLEARLY_SUPERCRITICAL_FACTOR = 1.35
     CASE_SPACING = 1.05
+    # The rings of neighbouring cases overlap at CASE_SPACING, which only a solver without contact allows: SolverIPC
+    # refuses surfaces that start crossed, so its rings are spaced apart
+    IPC_CASE_SPACING = 1.25
     SEED_AMPLITUDE = 1.0e-3
     STABLE_COPLANARITY_MAX = 5.0e-3
     WRITHE_COPLANARITY_MIN = 5.0e-2
+    # the imposed turn is one: |Wr| above one half means most of it has left the twist for the writhe
+    IPC_WRITHE_MIN = 0.5
 
     FPS = 60
     RUN_TIME = 6.0
 
     def __init__(self, viewer, args=None):
         self.viewer = viewer
+        self.solver_type = getattr(args, "solver", "vbd")
         self.args = args
 
         self.fps = self.FPS
@@ -92,7 +129,8 @@ class Example:
 
         builder = newton.ModelBuilder(gravity=(0.0, 0.0, 0.0))
         self.cases = []
-        x_offsets = self._case_offsets(len(self.TWIST_TO_BEND_RATIOS))
+        spacing = self.IPC_CASE_SPACING if self.solver_type == "ipc" else self.CASE_SPACING
+        x_offsets = self._case_offsets(len(self.TWIST_TO_BEND_RATIOS), spacing)
         for twist_to_bend, x_offset in zip(self.TWIST_TO_BEND_RATIOS, x_offsets, strict=True):
             twist_stiffness = self.BEND_STIFFNESS * float(twist_to_bend)
             case_critical_twist = self.michell_critical_twist(self.BEND_STIFFNESS, twist_stiffness)
@@ -135,7 +173,10 @@ class Example:
 
         builder.color()
         self.model = builder.finalize()
-        self.solver = newton.solvers.SolverVBD(self.model, iterations=self.sim_iterations)
+        if self.solver_type == "ipc":
+            self.solver = newton.solvers.SolverIPC(self.model)
+        else:
+            self.solver = newton.solvers.SolverVBD(self.model, iterations=self.sim_iterations)
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
@@ -164,10 +205,10 @@ class Example:
         """Critical total twist for the Michell/Zajac ring instability."""
         return 2.0 * math.pi * math.sqrt(3.0 * float(bend_stiffness) / float(twist_stiffness))
 
-    @classmethod
-    def _case_offsets(cls, count: int) -> list[float]:
+    @staticmethod
+    def _case_offsets(count: int, spacing: float) -> list[float]:
         center = 0.5 * float(count - 1)
-        return [(float(i) - center) * cls.CASE_SPACING for i in range(count)]
+        return [(float(i) - center) * spacing for i in range(count)]
 
     @classmethod
     def _ring_segment_length(cls) -> float:
@@ -309,7 +350,8 @@ class Example:
             self.state_0, self.state_1 = self.state_1, self.state_0
 
     def capture(self) -> None:
-        if self.solver.device.is_cuda:
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver.device.is_cuda and self.solver_type != "ipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -354,6 +396,7 @@ class Example:
             "plane_rms": float(np.sqrt(np.mean(plane_offsets * plane_offsets))),
             "plane_span": float(np.max(plane_offsets) - np.min(plane_offsets)),
             "coplanarity": float(_cable_coplanarity(points)),
+            "writhe": _closed_curve_writhe(points),
             "finite": bool(np.isfinite(points).all()),
             "expected": case["expected"],
         }
@@ -402,6 +445,16 @@ class Example:
         assert max_stable_coplanarity < self.STABLE_COPLANARITY_MAX, (
             f"clearly subcritical rings lost planarity: {metrics}"
         )
+        if self.solver_type == "ipc":
+            unbuckled = {
+                label: row["writhe"]
+                for label, row in metrics.items()
+                if row["expected"] == "writhe" and abs(float(row["writhe"])) <= self.IPC_WRITHE_MIN
+            }
+            assert not unbuckled, (
+                f"clearly supercritical rings did not writhe (|Wr| <= {self.IPC_WRITHE_MIN}): {metrics}"
+            )
+            return
         assert max_above_threshold_coplanarity > self.WRITHE_COPLANARITY_MIN, (
             f"above-threshold sweep did not produce a visible writhe response: {metrics}"
         )
@@ -412,6 +465,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
+    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cable dynamics solver.")
     parser.set_defaults(num_frames=int(Example.FPS * Example.RUN_TIME))
     viewer, args = newton.examples.init(parser)
     newton.examples.run(Example(viewer, args), args)

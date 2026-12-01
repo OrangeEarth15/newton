@@ -18,6 +18,7 @@ Runs:
 - `python -m newton.examples pyramid --broad-phase explicit --num-pyramids 40 --pyramid-size 5`
 - `python -m newton.examples pyramid`
 - `python -m newton.examples pyramid --solver kamino`
+- `python -m newton.examples pyramid --solver ipc --num-pyramids 3 --pyramid-size 5`
 """
 
 import numpy as np
@@ -54,7 +55,7 @@ class Example:
         self.frame_dt = 1.0 / self.fps
         self.sim_time = 0.0
         # Resolve the heavy-ball impact before deep ground penetration develops.
-        self.sim_substeps = 40 if self.solver_type == "kamino" else 10
+        self.sim_substeps = {"kamino": 40, "ipc": 4}.get(self.solver_type, 10)
         self.sim_dt = self.frame_dt / self.sim_substeps
 
         num_pyramids = args.num_pyramids
@@ -151,6 +152,11 @@ class Example:
                 device=self.model.device,
                 requested_attributes=self.model.get_requested_contact_attributes(),
             )
+        elif self.solver_type == "ipc":
+            # SolverIPC finds its own contacts
+            self.solver = newton.solvers.SolverIPC(self.model)
+            self.collision_pipeline = None
+            self.contacts = None
         else:
             self.collision_pipeline = newton.CollisionPipeline(
                 self.model,
@@ -183,7 +189,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        if wp.get_device().is_cuda and not wp.config.verify_cuda:
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if wp.get_device().is_cuda and not wp.config.verify_cuda and self.solver_type != "ipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -254,7 +261,7 @@ class Example:
         parser.set_defaults(broad_phase="sap")
         parser.add_argument(
             "--solver",
-            choices=["xpbd", "kamino"],
+            choices=["xpbd", "kamino", "ipc"],
             default="xpbd",
             help="Solver backend to use.",
         )

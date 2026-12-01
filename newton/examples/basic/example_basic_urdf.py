@@ -18,6 +18,7 @@ Runs:
   - Sixteen quadrupeds appear.
 - `python -m newton.examples basic_urdf`
 - `python -m newton.examples basic_urdf --solver kamino`
+- `python -m newton.examples basic_urdf --solver ipc --world-count 4`
 """
 
 import numpy as np
@@ -118,6 +119,9 @@ class Example:
             solver_config.scc.max_alternating_iterations = 8
             solver_config.scc.use_schur_complement = True
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
+        elif self.solver_type == "ipc":
+            self.update_step_interval = 1
+            self.solver = newton.solvers.SolverIPC(self.model)
         else:
             self.update_step_interval = 1
             self.solver = newton.solvers.SolverXPBD(self.model)
@@ -126,8 +130,13 @@ class Example:
         self.state_1 = self.model.state()
         self.control = self.model.control()
 
-        self.collision_pipeline = newton.CollisionPipeline(self.model)
-        self.contacts = self.collision_pipeline.contacts()
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts
+            self.collision_pipeline = None
+            self.contacts = None
+        else:
+            self.collision_pipeline = newton.CollisionPipeline(self.model)
+            self.contacts = self.collision_pipeline.contacts()
         self.solver_observables = None
         self.contact_state = newton.State()
         self.contact_state.body_q = wp.clone(self.state_0.body_q)
@@ -143,6 +152,10 @@ class Example:
         self.capture()
 
     def capture(self):
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "ipc":
+            self.graph = None
+            return
         if (wp.get_device().is_cuda or self.solver_type != "kamino") and not wp.config.verify_cuda:
             with wp.ScopedCapture() as capture:
                 self.simulate()
@@ -159,7 +172,7 @@ class Example:
 
             # Collision detection and contact refresh cadence.
             refresh_contacts = (substep % self.update_step_interval) == 0
-            if refresh_contacts and self.solver_type != "kamino":
+            if refresh_contacts and self.collision_pipeline is not None and self.solver_type != "kamino":
                 self.collision_pipeline.collide(self.state_0, self.contacts)
 
             if self.solver_type == "vbd":
@@ -227,8 +240,8 @@ class Example:
             "--solver",
             type=str,
             default="xpbd",
-            choices=["vbd", "xpbd", "kamino"],
-            help="Solver type: xpbd (default), vbd, or kamino",
+            choices=["vbd", "xpbd", "kamino", "ipc"],
+            help="Solver type: xpbd (default), vbd, kamino, or ipc",
         )
         return parser
 

@@ -22,6 +22,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples vbd_gripper_soft_grid`
+- `python -m newton.examples vbd_gripper_soft_grid --solver ipc`
 """
 
 from __future__ import annotations
@@ -99,7 +100,8 @@ PARAMS = {
     # diagonal edge runs corner-to-corner through the pinch centre.
     "grid_half_x": 0.12,
     "grid_half_y": 0.045,
-    "grid_mass": 0.1,
+    "grid_cells": (1, 1),
+    "grid_mass": 0.1,  # of each of a 1x1 grid's four particles; a finer grid keeps their sum
     "particle_radius": 0.01,
     "grid_color": (0.2, 0.8, 0.2),
     # soft-rigid contact material (the grip) -- soft enough to avoid crushing the mesh
@@ -125,7 +127,12 @@ PARAMS = {
 class Example:
     def __init__(self, viewer, args):
         self.viewer = viewer
+        self.solver_type = getattr(args, "solver", "vbd")
         self.params = {**PARAMS, "finger_mesh": getattr(args, "finger_mesh", PARAMS["finger_mesh"])}
+        if self.solver_type == "ipc":
+            # the grid's long edges lie on the open jaws' inner faces (|y| = open_half_gap - finger_half), a start in
+            # contact that SolverIPC refuses: narrow the grid by 5 mm so it starts clear of the jaws
+            self.params["grid_half_y"] = PARAMS["open_half_gap"] - PARAMS["finger_half"] - 0.005
         self.sim_time = 0.0
         self.fps = self.params["fps"]
         self.frame_dt = 1.0 / self.fps
@@ -149,23 +156,31 @@ class Example:
 
         newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.model)
 
-        self.solver = newton.solvers.SolverVBD(
-            self.model,
-            iterations=self.params["solver_iterations"],
-            integrate_with_external_rigid_solver=False,
-            rigid_body_contact_buffer_size=self.params["rigid_body_contact_buffer_size"],
-        )
-        self.collision_pipeline = newton.CollisionPipeline(
-            self.model,
-            broad_phase=self.params["collision_broad_phase"],
-            soft_contact_gap=self.params["soft_contact_gap"],
-            enable_rigid_soft_full_surface_contact=self.params["enable_water_tight"],
-        )
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts over the whole surface of the grid; tightening the friction smoothing
+            # band from 1e-2 to 1e-3 m/s keeps the pinched edges from creeping out over long holds (12 s / 720 frames)
+            self.solver = newton.solvers.SolverIPC(
+                self.model, newton.solvers.SolverIPC.Config(contact_friction_epsilon=1.0e-3)
+            )
+            self.collision_pipeline = None
+        else:
+            self.solver = newton.solvers.SolverVBD(
+                self.model,
+                iterations=self.params["solver_iterations"],
+                integrate_with_external_rigid_solver=False,
+                rigid_body_contact_buffer_size=self.params["rigid_body_contact_buffer_size"],
+            )
+            self.collision_pipeline = newton.CollisionPipeline(
+                self.model,
+                broad_phase=self.params["collision_broad_phase"],
+                soft_contact_gap=self.params["soft_contact_gap"],
+                enable_rigid_soft_full_surface_contact=self.params["enable_water_tight"],
+            )
 
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
-        self.contacts = self.collision_pipeline.contacts()
+        self.contacts = None if self.collision_pipeline is None else self.collision_pipeline.contacts()
 
         newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.state_0)
         wp.copy(self.state_1.body_q, self.state_0.body_q)
@@ -279,16 +294,17 @@ class Example:
         p = self.params
         z = p["grab_z"] - p["finger_z_offset"]
         hx, hy = p["grid_half_x"], p["grid_half_y"]
+        nx, ny = p["grid_cells"]
         p_start = len(builder.particle_q)
         builder.add_cloth_grid(
             pos=wp.vec3(-hx, -hy, z),
             rot=wp.quat_identity(),
             vel=wp.vec3(0.0, 0.0, 0.0),
-            dim_x=1,
-            dim_y=1,
-            cell_x=2.0 * hx,
-            cell_y=2.0 * hy,
-            mass=p["grid_mass"],
+            dim_x=nx,
+            dim_y=ny,
+            cell_x=2.0 * hx / nx,
+            cell_y=2.0 * hy / ny,
+            mass=4.0 * p["grid_mass"] / ((nx + 1) * (ny + 1)),
             particle_radius=p["particle_radius"],
             tri_ke=p["grid_tri_ke"],
             tri_kd=p["grid_tri_kd"],
@@ -334,6 +350,9 @@ class Example:
 
     def capture(self):
         self.graph = None
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "ipc":
+            return
         if self.model.device.is_cpu or not wp.config.verify_cuda:
             with wp.ScopedCapture(device=self.model.device) as capture:
                 self.simulate()
@@ -343,7 +362,8 @@ class Example:
         for _ in range(self.sim_substeps):
             self.state_0.clear_forces()
             self.viewer.apply_forces(self.state_0)
-            self.collision_pipeline.collide(self.state_0, self.contacts)
+            if self.collision_pipeline is not None:
+                self.collision_pipeline.collide(self.state_0, self.contacts)
             self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
             self.state_0, self.state_1 = self.state_1, self.state_0
 
@@ -359,7 +379,8 @@ class Example:
     def render(self):
         self.viewer.begin_frame(self.sim_time)
         self.viewer.log_state(self.state_0)
-        self.viewer.log_contacts(self.contacts, self.state_0)
+        if self.contacts is not None:
+            self.viewer.log_contacts(self.contacts, self.state_0)
         self.viewer.end_frame()
 
     def test_final(self):
@@ -372,6 +393,9 @@ class Example:
     @staticmethod
     def create_parser():
         parser = newton.examples.create_parser()
+        parser.add_argument(
+            "--solver", choices=["vbd", "ipc"], default="vbd", help="Solver for the gripper and the cloth."
+        )
         parser.set_defaults(num_frames=PARAMS["num_frames"])
         parser.add_argument(
             "--finger-mesh",

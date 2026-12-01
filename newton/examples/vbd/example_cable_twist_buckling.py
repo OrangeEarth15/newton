@@ -26,6 +26,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cable_twist_buckling`
+- `python -m newton.examples cable_twist_buckling --solver ipc`
 """
 
 import math
@@ -120,6 +121,7 @@ class Example:
 
     def __init__(self, viewer, args=None):
         self.viewer = viewer
+        self.solver_type = getattr(args, "solver", "vbd")
         self.args = args
 
         params = self._resolve_params(args)
@@ -195,14 +197,20 @@ class Example:
         self.model = builder.finalize()
         contact_history = self.contact_mode == "alm-history"
         contact_matching = "latest" if contact_history else "disabled"
-        self.collision_pipeline = newton.CollisionPipeline(self.model, contact_matching=contact_matching)
-        self.contacts = self.collision_pipeline.contacts()
-        self.solver = newton.solvers.SolverVBD(
-            self.model,
-            iterations=self.sim_iterations,
-            rigid_contact_history=contact_history,
-            rigid_body_contact_buffer_size=256,
-        )
+        if self.solver_type == "ipc":
+            # SolverIPC finds its own contacts; its rod always collides with itself
+            self.collision_pipeline = None
+            self.contacts = None
+            self.solver = newton.solvers.SolverIPC(self.model)
+        else:
+            self.collision_pipeline = newton.CollisionPipeline(self.model, contact_matching=contact_matching)
+            self.contacts = self.collision_pipeline.contacts()
+            self.solver = newton.solvers.SolverVBD(
+                self.model,
+                iterations=self.sim_iterations,
+                rigid_contact_history=contact_history,
+                rigid_body_contact_buffer_size=256,
+            )
 
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
@@ -329,14 +337,16 @@ class Example:
             self._apply_command(substep_index=i)
             self.state_0.clear_forces()
             self.viewer.apply_forces(self.state_0)
-            if self.contact_enabled:
-                self.collision_pipeline.collide(self.state_0, self.contacts)
-            self.solver.set_rigid_history_update(True)
+            if self.collision_pipeline is not None:
+                if self.contact_enabled:
+                    self.collision_pipeline.collide(self.state_0, self.contacts)
+                self.solver.set_rigid_history_update(True)
             self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
             self.state_0, self.state_1 = self.state_1, self.state_0
 
     def capture(self) -> None:
-        if self.solver.device.is_cuda and self.sim_substeps % 2 == 0:
+        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver.device.is_cuda and self.solver_type != "ipc" and self.sim_substeps % 2 == 0:
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -580,6 +590,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
+    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cable dynamics solver.")
     parser.set_defaults(num_frames=int(Example.FPS * Example.TOTAL_TIME))
     viewer, args = newton.examples.init(parser)
     newton.examples.run(Example(viewer, args), args)
