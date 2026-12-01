@@ -41,7 +41,7 @@ method details. For symptom-driven diagnosis and parameter tuning, start with
 Choosing a Solver
 -----------------
 
-MuJoCo, Kamino, and VBD currently have dedicated backend guides:
+MuJoCo, Kamino, VBD, and IPC currently have dedicated backend guides:
 
 - :doc:`MuJoCo <mujoco>` — generalized-coordinate rigid-body simulation and
   MuJoCo or MJCF workflows.
@@ -49,6 +49,8 @@ MuJoCo, Kamino, and VBD currently have dedicated backend guides:
   and hard frictional contacts; experimental.
 - :doc:`VBD <vbd>` — unified simulation of cloth, soft bodies, and rigid
   bodies in a single VBD-based solver; experimental.
+- :doc:`IPC <ipc>` — cloth, soft bodies, particles, and near-rigid bodies with
+  Incremental Potential Contact, which never lets surfaces cross; experimental.
 
 The other solver backends are documented through their linked API references
 and the comparison tables below.
@@ -98,6 +100,15 @@ Supported Features
      - ✅
      - ❌
      - ❌
+     - ❌
+     - ❌
+   * - :class:`~newton.solvers.SolverIPC`
+     - Implicit (BDF1, BDF2)
+     - 🟨 affine bodies :sup:`5`
+     - 🟨 penalty joints :sup:`5`
+     - ✅
+     - ✅
+     - 🟨 tetrahedra :sup:`5`
      - ❌
      - ❌
    * - :class:`~newton.solvers.SolverKamino`
@@ -173,6 +184,24 @@ Supported Features
   see :doc:`/concepts/determinism` for limitations and performance trade-offs.
 | :sup:`4` Simulated as MuJoCo flexes; particles that belong to no spring,
   triangle, or tetrahedron are not simulated. See :ref:`mujoco-flexes`.
+| :sup:`5` Incremental Potential Contact (see :doc:`ipc`), configured via :class:`~newton.solvers.SolverIPC.Config`:
+  a barrier, or on request libuipc's augmented-Lagrangian contact (``contact_constitution="al-ipc"``), with continuous
+  collision detection between tetrahedral soft bodies, cloth (isotropic stable Neo-Hookean membrane by default,
+  matching :class:`~newton.solvers.SolverVBD`, optional Baraff-Witkin strain limiting via ``cloth_strain_rate`` or
+  ``ipc:cloth_strain_rate``, explicit hinges with :attr:`~newton.Model.edge_rest_angle`, and per-part
+  ``ipc:contact_mesh_thickness`` and ``ipc:contact_mesh_self_collision``), particles, near-rigid affine bodies (with
+  rigid-flight rotation prediction under both BDF1 and BDF2, and exact sphere and capsule surface contact with
+  surface friction by default), static shapes, static planes, and height fields, so that no surface passes through
+  another. Surfaces at rest stay up to ``d_hat`` apart; parts that start touching, within their margins, or crossing
+  are separated once at build time with a warning, and only starts that cannot be separated are refused. Both
+  :attr:`~newton.Control.tet_activations` and :attr:`~newton.Control.tri_activations` scale element rest shapes.
+  Joints are penalty energies; Newton's routed tendons (:meth:`~newton.ModelBuilder.add_tendon`, with capstan
+  friction and dynamic rollers) and MuJoCo's fixed and spatial tendons (including spatial tendon actuators) are
+  supported. Several worlds are independent by default (``separate_worlds=True``), with per-world
+  :meth:`~newton.solvers.SolverIPC.reset` (``state``, ``world_mask``, ``flags``) and failure isolation for batched
+  RL rollouts, or one solve with ``separate_worlds=False``. Runs on CUDA devices only (no CPU, gradients, moving
+  planes on bodies, body variants, muscles, or SDF/hydroelastic contact) and requires the optional ``libuipc-warp``
+  package.
 
 .. experimental::
     :class:`~newton.solvers.SolverSteel`'s public API and behavior may change without prior notice.
@@ -183,6 +212,10 @@ Supported Features
 
 .. experimental::
     :class:`~newton.solvers.SolverVBD`'s public API and behavior may change without prior notice.
+
+.. experimental::
+    :class:`~newton.solvers.SolverIPC`'s public API and behavior may change without prior notice.
+    It runs on CUDA devices only and requires the optional ``libuipc-warp`` package.
 
 .. _Contact material support:
 
@@ -196,7 +229,9 @@ may use different subsets or interpret these fields according to their own
 formulation.
 
 - ``mu``: :class:`~newton.solvers.SolverSteel` (arithmetic mean of the two
-  shapes, scaled by ``contact_friction_scale``), :class:`~newton.solvers.SolverFeatherstone`,
+  shapes, scaled by ``contact_friction_scale``), :class:`~newton.solvers.SolverIPC`
+  (arithmetic mean of the two shapes; ``Model.soft_contact_mu`` stands for a
+  particle and ``Model.particle_mu`` holds between particles), :class:`~newton.solvers.SolverFeatherstone`,
   :class:`~newton.solvers.SolverSemiImplicit`,
   :class:`~newton.solvers.SolverXPBD`, :class:`~newton.solvers.SolverMuJoCo`,
   :class:`~newton.solvers.SolverVBD`, :class:`~newton.solvers.SolverKamino`,
@@ -205,7 +240,8 @@ formulation.
 - ``ke`` / ``kd``: :class:`~newton.solvers.SolverFeatherstone`,
   :class:`~newton.solvers.SolverSemiImplicit`,
   :class:`~newton.solvers.SolverMuJoCo`, and
-  :class:`~newton.solvers.SolverVBD`.
+  :class:`~newton.solvers.SolverVBD`; ``kd`` is also used by
+  :class:`~newton.solvers.SolverIPC` when ``contact_damping="material"``.
 - ``kf`` / ``ka``: :class:`~newton.solvers.SolverFeatherstone` and
   :class:`~newton.solvers.SolverSemiImplicit`; ``kf`` is also used by
   :class:`~newton.solvers.SolverMuJoCo`
@@ -219,15 +255,42 @@ formulation.
   :class:`~newton.solvers.SolverMuJoCo`.
   :class:`~newton.solvers.SolverVBD` also supports these properties for
   compliant-ALM rigid-rigid contacts.
-- ``mu_static``: stored as :attr:`~newton.Model.shape_material_mu_static` and
-  carried into :class:`~newton.solvers.SolverKamino`'s material tables, but no
-  built-in solver distinguishes static from dynamic friction in its contact
-  model yet; all of them use ``mu``.
+- ``mu_static``: stored as :attr:`~newton.Model.shape_material_mu_static`; used
+  by :class:`~newton.solvers.SolverIPC` on the default barrier pipeline when
+  above a non-zero kinetic ``mu`` (arithmetic mean of the two shapes, with
+  ``Model.soft_contact_mu`` and ``Model.particle_mu`` for particles; falls
+  smoothly from ``mu_static`` below ``contact_friction_epsilon`` to ``mu`` by
+  ``2 * contact_friction_epsilon``). Carried into
+  :class:`~newton.solvers.SolverKamino`'s material tables; other built-in
+  solvers use ``mu`` alone.
 - ``kh``: consumed by hydroelastic contact generation for Newton-generated
   contacts used by :class:`~newton.solvers.SolverFeatherstone`,
   :class:`~newton.solvers.SolverSemiImplicit`, and
   :class:`~newton.solvers.SolverMuJoCo` when ``use_mujoco_contacts=False``. See
   :ref:`Hydroelastic Contacts`.
+
+:class:`~newton.solvers.SolverIPC` finds its own contacts (honoring
+:attr:`~newton.Model.shape_contact_pairs`, including custom pair arrays, via
+contact exclusions), reads ``mu``, ``mu_static`` above a non-zero kinetic
+``mu`` on the barrier pipeline (with ``contact_friction_relags`` re-lagging
+friction at the end of a step: 4 by default under BDF2, 0 under BDF1), and
+``kd`` only with ``contact_damping="material"``. Its contact stiffness is the
+barrier's: ``contact_kappa`` (for a pair of ``d_hat`` 1 cm, scaled per pair by
+``(0.01 / d_hat)**3`` so a load rests at the same share of ``d_hat``), or with
+``contact_kappa=None`` libuipc's barrier with the lower bound of libuipc's
+stiffness range. It takes ``margin`` as the contact thickness of a shape's
+surface (with spheres and capsules adding their radius for exact surface
+contact and surface friction by default, ``body_rounded_shapes="exact"``),
+:attr:`~newton.Model.particle_radius` for a free particle, and
+``contact_mesh_thickness`` (or per-part ``ipc:contact_mesh_thickness``) for
+cloth and tetrahedral meshes, so that two surfaces stay at least the sum of
+their thicknesses apart. It does not read ``gap`` (its ``contact_d_hat`` is its
+detection distance), ``ke``, ``kf``, ``ka``, or ``kh``, and warns once when a
+colliding shape sets ``restitution``, ``mu_static`` above a kinetic ``mu`` of
+0, ``mu_torsional``, or ``mu_rolling`` to other than the default (or
+``soft_contact_restitution`` for particles), since its contact has no
+restitution, no rolling or torsional friction, and static friction requires a
+non-zero kinetic ``mu`` (``contact_constitution="al-ipc"`` uses ``mu`` alone).
 
 .. _Joint feature support:
 
@@ -244,6 +307,9 @@ The maximal-coordinate solvers (:class:`~newton.solvers.SolverSemiImplicit`,
 enforce joints as pairwise body constraints but do not use the articulation kinematic-tree structure.
 :class:`~newton.solvers.SolverVBD` supports a subset of joint types through maximal-coordinate
 constraints, using a compliant augmented-Lagrangian (ALM) formulation.
+:class:`~newton.solvers.SolverIPC` holds joints as penalty energies between affine bodies, stiff in
+proportion to the mass of the dynamic bodies a joint joins, and writes ``joint_q`` and ``joint_qd``
+after every step; see :ref:`ipc-joints`.
 :class:`~newton.solvers.SolverStyle3D` and :class:`~newton.solvers.SolverImplicitMPM` do not support joints.
 
 **Joint types**
@@ -261,7 +327,9 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - :class:`~newton.solvers.SolverMuJoCo`
      - :class:`~newton.solvers.SolverVBD`
      - :class:`~newton.solvers.SolverKamino`
+     - :class:`~newton.solvers.SolverIPC`
    * - PRISMATIC
+     - |yes|
      - |yes|
      - |yes|
      - |yes|
@@ -277,7 +345,9 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - |yes|
      - |yes|
      - |yes|
+     - |yes|
    * - BALL
+     - |yes|
      - |yes|
      - |yes|
      - |yes|
@@ -293,7 +363,9 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - |yes|
      - |yes|
      - |yes|
+     - |yes|
    * - FREE
+     - |yes|
      - |yes|
      - |yes|
      - |yes|
@@ -309,6 +381,7 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - |no|
      - |no|
      - |no|
+     - 🟨 :sup:`18`
    * - D6
      - |yes|
      - |yes|
@@ -317,6 +390,7 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - |yes|
      - |yes|
      - |no|
+     - |yes| :sup:`17`
    * - ROD
      - |no|
      - |no|
@@ -325,9 +399,23 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - |no|
      - |yes|
      - |yes| :sup:`2`
+     - |yes| :sup:`20`
 
 | :sup:`1` DISTANCE joints are treated as FREE (no distance constraint enforcement).
 | :sup:`2` See :ref:`kamino-rod-joints` for the supported rod joint properties.
+| :sup:`17` SolverIPC takes D6 joints of any 0 to 3 linear and 0 to 3 angular axes (0 axes as a fixed joint), with
+  Newton's intrinsic coordinates and all degree-of-freedom terms. It raises ``NotImplementedError`` for linear axes
+  that are not linearly independent, two parallel angular axes, or three angular axes whose middle axis is not
+  perpendicular to the other two or whose first and last axes are parallel. See :ref:`ipc-d6-joints`.
+| :sup:`18` SolverIPC holds a distance joint of one length with a penalty, keeps one with a range or one bound inside
+  it with Newton's linear limit spring (``joint_limit_ke``, with ``joint_limit_kd`` damping past the bound), and takes
+  one with both bounds negative as a free joint. It raises ``NotImplementedError`` for a lower bound above the upper
+  or for drives, springs, damping, armature, friction, velocity limits, or limits on its other degrees of freedom. See
+  :ref:`ipc-distance-joints`.
+| :sup:`20` SolverIPC takes rod joints with Newton's strain, without its cap on the bend, and SolverVBD's Dahl
+  hysteresis; it raises ``NotImplementedError`` for friction, armature, limits, ``joint_stiffness``, ``joint_damping``,
+  target modes, and an effort or velocity limit below 1e6 on their degrees of freedom, as SolverKamino does, and for
+  SolverVBD's Dahl attributes on other joints. See :ref:`ipc-rods`.
 
 **Joint properties**
 
@@ -344,6 +432,7 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - :class:`~newton.solvers.SolverMuJoCo`
      - :class:`~newton.solvers.SolverVBD`
      - :class:`~newton.solvers.SolverKamino`
+     - :class:`~newton.solvers.SolverIPC`
    * - :attr:`~newton.Model.joint_enabled`
      - |no|
      - |no| :sup:`8`
@@ -352,6 +441,7 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - |no|
      - |yes|
      - |no|
+     - |yes|
    * - :attr:`~newton.Model.joint_armature`
      - |yes|
      - |yes|
@@ -360,6 +450,7 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - |yes|
      - |no|
      - |yes|
+     - |yes| :sup:`15`
    * - :attr:`~newton.Model.joint_stiffness` / :attr:`~newton.Model.joint_rest_q`
      - REVOLUTE, PRISMATIC, D6
      - REVOLUTE, PRISMATIC, D6
@@ -368,6 +459,7 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - Scalar joints and isotropic BALL springs
      - ROD ``joint_rest_q`` only
      - |no|
+     - REVOLUTE, PRISMATIC, BALL, FREE, D6 :sup:`15`; ROD ``joint_rest_q`` only
    * - :attr:`~newton.Model.joint_friction`
      - |no|
      - |yes| :sup:`9`
@@ -376,6 +468,7 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - |yes|
      - |no|
      - |yes|
+     - |yes| :sup:`15`
    * - :attr:`~newton.Model.joint_limit_lower` / :attr:`~newton.Model.joint_limit_upper`
      - |yes|
      - |yes| :sup:`10`
@@ -384,6 +477,7 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - |yes|
      - |yes|
      - |yes|
+     - |yes| :sup:`16`
    * - :attr:`~newton.Model.joint_limit_ke` / :attr:`~newton.Model.joint_limit_kd`
      - |yes|
      - |no|
@@ -392,6 +486,7 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - |yes|
      - |yes| :sup:`7`
      - |no|
+     - |yes| :sup:`16`
    * - :attr:`~newton.Model.joint_effort_limit`
      - |no|
      - |yes| :sup:`11`
@@ -400,6 +495,7 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - |yes|
      - |no|
      - |yes|
+     - |yes| :sup:`15`
    * - :attr:`~newton.Model.joint_velocity_limit`
      - |no|
      - |yes| :sup:`12`
@@ -408,8 +504,32 @@ constraints, using a compliant augmented-Lagrangian (ALM) formulation.
      - |no|
      - |no|
      - |no|
+     - |yes| :sup:`15`
 
 | :sup:`2` Not enforced for BALL joints in SemiImplicit.
+| :sup:`15` SolverIPC supports these properties on revolute, prismatic, D6 (every linear and angular coordinate),
+  ball (per axis of the parent's joint frame, on the rotation vector of the joint's rotation), and free joints
+  (translation DOFs 0 to 2 along the parent's joint frame axes; rotation DOFs 3 to 5 as a ball joint); rod joints
+  take ``joint_target_ke`` / ``joint_target_kd`` as material stiffness and damping and ``joint_rest_q`` as rest pose.
+  It raises ``NotImplementedError`` for drives, springs, damping, armature, friction, and velocity limits on distance
+  joints, for non-material terms on rod joints (effort or velocity limits below 1e6, friction, armature,
+  ``joint_stiffness``, ``joint_damping``), for negative armature or armature exceeding 1e6 times the child's
+  inertia/mass about the axis, and for non-positive velocity limits when enabled. Joint friction is libuipc's
+  smoothed friction, which creeps below ``contact_friction_epsilon``; a model with friction on any joint or tendon
+  lowers the default ``newton_transrate_tolerance`` to ``0.4 * contact_friction_epsilon``. An effort limit below 1e6
+  bounds the drive's force as decided at the start of every step (where MuJoCo clamps it), so a step that crosses
+  the bound takes it one step late. A velocity limit below 1e6 is enforced implicitly by default
+  (``joint_velocity_limits=True``) using the joint's penalty; set ``joint_velocity_limits=False`` to disable it. See
+  :ref:`ipc-joints`, :ref:`ipc-ball`, and :ref:`ipc-d6-joints`.
+| :sup:`16` SolverIPC enforces joint limits on revolute, prismatic, D6 (every coordinate), ball (rotation vector
+  components in the parent's joint frame, as SolverKamino bounds a spherical joint), free (translation and rotation
+  vector), and distance (DOF 0) joints as Newton's linear spring (``joint_limit_ke`` times overshoot in physical
+  units, ``joint_limit_ke`` 0 holds nothing), and damps a coordinate that starts a step past a limit by
+  ``joint_limit_kd``, as Featherstone and SemiImplicit do (``joint_limit_kd`` 0 switches the damping off). Where a
+  limit has positive stiffness, a drive's target is clamped into ``[joint_limit_lower, joint_limit_upper]`` (as in
+  SolverVBD). MuJoCo fixed and spatial tendon limits use the same linear spring in physical units. Finite limits on
+  rod joints (and on DOFs 1 to 5 of distance joints) raise ``NotImplementedError``. See :ref:`ipc-joints`,
+  :ref:`ipc-ball`, and :ref:`ipc-spatial-tendons`.
 
 SemiImplicit angular springs use principal coordinates in [-pi, pi). Crossing
 that boundary produces a force jump of ``2*pi*stiffness`` and can destabilize
@@ -431,6 +551,7 @@ motion; see :ref:`passive-joint-springs` for details.
      - :class:`~newton.solvers.SolverMuJoCo`
      - :class:`~newton.solvers.SolverVBD`
      - :class:`~newton.solvers.SolverKamino`
+     - :class:`~newton.solvers.SolverIPC`
    * - :attr:`~newton.Model.joint_target_ke` / :attr:`~newton.Model.joint_target_kd`
      - |yes|
      - |yes|
@@ -439,6 +560,7 @@ motion; see :ref:`passive-joint-springs` for details.
      - |yes|
      - |yes| :sup:`7`
      - |yes|
+     - |yes| :sup:`15`
    * - :attr:`~newton.Model.joint_target_mode`
      - |no|
      - |no|
@@ -447,7 +569,9 @@ motion; see :ref:`passive-joint-springs` for details.
      - |yes|
      - |no|
      - |yes|
+     - |no|
    * - :attr:`~newton.Control.joint_f` (feedforward forces)
+     - |yes|
      - |yes|
      - |yes|
      - |yes|
@@ -471,6 +595,7 @@ motion; see :ref:`passive-joint-springs` for details.
      - :class:`~newton.solvers.SolverMuJoCo`
      - :class:`~newton.solvers.SolverVBD`
      - :class:`~newton.solvers.SolverKamino`
+     - :class:`~newton.solvers.SolverIPC`
    * - Equality constraints (CONNECT, WELD, JOINT)
      - |no|
      - |no|
@@ -479,6 +604,7 @@ motion; see :ref:`passive-joint-springs` for details.
      - |yes|
      - |no|
      - |no|
+     - 🟨 :sup:`19`
    * - Mimic joints
      - |yes| :sup:`3`
      - |yes| :sup:`13`
@@ -487,6 +613,7 @@ motion; see :ref:`passive-joint-springs` for details.
      - |yes| :sup:`6`
      - |yes| :sup:`5`
      - |no|
+     - |yes| :sup:`19`
    * - Particle-body attachments
      - |no|
      - |no|
@@ -495,6 +622,7 @@ motion; see :ref:`passive-joint-springs` for details.
      - |no|
      - |yes| :sup:`14`
      - |no|
+     - |yes| :sup:`14`
 
 | :sup:`3` Featherstone eliminates follower degrees of freedom from its reduced dynamics and transfers follower forces and inertia to the reference joint.
 | :sup:`4` SemiImplicit enforces joint-owned mimic relationships with penalty springs configured by ``joint_mimic_ke`` and ``joint_mimic_kd``.
@@ -509,6 +637,12 @@ motion; see :ref:`passive-joint-springs` for details.
 | :sup:`13` Steel enforces each mimic relationship within one articulation as one bilateral constraint row per follower coordinate; mimics of BALL, FREE, and DISTANCE joints and mimics across articulations are rejected. It also enforces loop-closing BALL joints as point constraints, loop-closing REVOLUTE joints as point constraints plus two hinge-axis constraints, and loop-closing FIXED joints as point constraints plus three rotation constraints. The propagation contact response (``articulated_contact_response="propagation"``) rejects loop-closing joints and solves mimic rows iteratively.
 | :sup:`14` See :ref:`Particle-body attachments` for authoring and semantics. Attachments spanning two
   solvers are coupled by :class:`~newton.solvers.experimental.coupled.SolverCoupledADMM` instead.
+| :sup:`19` SolverIPC holds mimic relations (componentwise on revolute, prismatic, and multi-axis D6 joints,
+  multi-turn) as penalties on the joint coordinates, stiff in proportion to the dynamic mass the two joints join. It
+  holds MuJoCo CONNECT and WELD equality rows either via the loop joints Newton's importers make of them (by
+  SolverSteel's rule) or directly via penalty spherical/fixed joints (reading ``equality_constraint_enabled`` on the
+  device every step), and JOINT rows that repeat a linear mimic relation; it raises ``NotImplementedError`` for other
+  JOINT rows and for TENDON rows. See :ref:`ipc-equality` and :ref:`ipc-joint-terms`.
 
 .. _Particle-body attachments:
 
@@ -543,14 +677,26 @@ Both endpoints must be integrated by the same solver, so
 :class:`~newton.solvers.SolverVBD` rejects attachments when it is constructed
 with ``integrate_with_external_rigid_solver=True``.
 
+:class:`~newton.solvers.SolverIPC` applies an attachment as libuipc's soft
+vertex stitch: a spring of the attachment's ``stiffness`` between the particle
+and the body point, a term of each step's implicit solve, so a finite
+attachment is the spring of implicit Euler and its forces are equal and
+opposite. A hard attachment takes the penalty of SolverIPC's ball joint, and the
+attachment's ``damping`` resists the rate of the vector between the particle and
+the body point, as SolverVBD's. An attached particle does not collide with its
+body, so that it may be attached on the body's surface (see
+:ref:`ipc-attachments`).
+
 When the endpoints of a finite-stiffness attachment belong to two different solvers in a coupled simulation,
 :class:`~newton.solvers.experimental.coupled.SolverCoupledADMM` turns the same
 model rows into cross-solver interface constraints; see :ref:`ADMM coupling`.
 The two cases are mutually exclusive, so no attachment is applied twice, and a
 row whose body or particle is owned by no solver applies no force at all. The
 coupler also warns when both endpoints belong to one entry whose solver does not
-support attachments. Hard attachments require both endpoints in one VBD entry;
-the coupler raises an error for other ownership arrangements.
+support attachments. Hard attachments require both endpoints in one entry whose
+solver applies attachments (``coupling_supports_particle_body_attachments()``:
+SolverVBD and SolverIPC); the coupler raises an error for other ownership
+arrangements.
 
 .. _External forces:
 

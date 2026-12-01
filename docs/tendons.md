@@ -20,7 +20,8 @@ The route geometry follows Müller et al., *Cable Joints* (SCA 2018), and the
 Newton tendon model supports finite capstan friction at circular rollers and
 pinholes. Both {class}`~newton.solvers.SolverXPBD` and
 {class}`~newton.solvers.SolverVBD` consume the same tendon model and mutable
-routing state.
+routing state. {class}`~newton.solvers.SolverIPC` takes the same model as terms
+of its implicit step (see {ref}`ipc-routed-tendons` in the IPC solver guide).
 
 ## Model construction
 
@@ -127,7 +128,8 @@ are not supported.
 
 ## Solver controls
 
-Both tendon-capable solvers expose these controls:
+SolverXPBD and SolverVBD expose these controls (SolverIPC has no material sweeps,
+and takes `tendon_activation_tol` alone):
 
 - `tendon_max_sweeps`: maximum capstan material-relaxation sweeps per solver
   iteration (default `256`). It accepts positive 32-bit integers; long routes
