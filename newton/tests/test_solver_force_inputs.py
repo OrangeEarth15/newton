@@ -19,18 +19,23 @@ class TestSolverForceInputs(unittest.TestCase):
 _BOX_HALF = 0.1
 
 
-def _add_box_on_ground(builder: newton.ModelBuilder) -> int:
-    """Add a free box that slightly penetrates the ground plane."""
-    body = builder.add_body(xform=wp.transform(wp.vec3(0.0, 0.0, _BOX_HALF - 0.005), wp.quat_identity()))
+# SolverIPC refuses a start in contact (docs/solvers/ipc.rst > "The start"), so its models start the box this far
+# above the ground instead of 5 mm into it: inside the collision pipeline's gap, which still reports the contact
+_IPC_BOX_GAP = 0.002
+
+
+def _add_box_on_ground(builder: newton.ModelBuilder, gap: float = -0.005) -> int:
+    """Add a free box that slightly penetrates the ground plane, or rests ``gap`` above it when ``gap`` is positive."""
+    body = builder.add_body(xform=wp.transform(wp.vec3(0.0, 0.0, _BOX_HALF + gap), wp.quat_identity()))
     builder.add_shape_box(body, hx=_BOX_HALF, hy=_BOX_HALF, hz=_BOX_HALF)
     return body
 
 
-def _build_rigid_model(device) -> newton.Model:
+def _build_rigid_model(device, gap: float = -0.005) -> newton.Model:
     """Build a box resting on the ground and a two-link revolute chain."""
     builder = newton.ModelBuilder()
     builder.add_ground_plane()
-    _add_box_on_ground(builder)
+    _add_box_on_ground(builder, gap)
 
     link_half = 0.2
     links = []
@@ -61,23 +66,23 @@ def _build_rigid_model(device) -> newton.Model:
     return builder.finalize(device=device)
 
 
-def _build_jointless_model(device) -> newton.Model:
+def _build_jointless_model(device, gap: float = -0.005) -> newton.Model:
     """Build a jointless box resting on the ground."""
     builder = newton.ModelBuilder()
     builder.add_ground_plane()
-    body = builder.add_link(xform=wp.transform(wp.vec3(0.0, 0.0, _BOX_HALF - 0.005), wp.quat_identity()))
+    body = builder.add_link(xform=wp.transform(wp.vec3(0.0, 0.0, _BOX_HALF + gap), wp.quat_identity()))
     builder.add_shape_box(body, hx=_BOX_HALF, hy=_BOX_HALF, hz=_BOX_HALF)
     return builder.finalize(device=device)
 
 
-def _build_cloth_model(device, requires_grad: bool = False, with_box: bool = True) -> newton.Model:
+def _build_cloth_model(device, requires_grad: bool = False, with_box: bool = True, gap: float = -0.005) -> newton.Model:
     """Build a spring cloth draped over a free box resting on the ground."""
     builder = newton.ModelBuilder()
     builder.add_ground_plane()
     if with_box:
-        _add_box_on_ground(builder)
+        _add_box_on_ground(builder, gap)
     builder.add_cloth_grid(
-        pos=wp.vec3(-0.075, -0.075, 2.0 * _BOX_HALF + 0.01),
+        pos=wp.vec3(-0.075, -0.075, 2.0 * _BOX_HALF + max(gap, 0.0) + 0.01),
         rot=wp.quat_identity(),
         vel=wp.vec3(0.0, 0.0, 0.0),
         dim_x=3,
@@ -143,27 +148,27 @@ def _run_force_input_contract(test, device, solver_fn, model, alias_forces: bool
         )
 
 
-def test_rigid_force_inputs_unchanged(test, device, solver_fn):
+def test_rigid_force_inputs_unchanged(test, device, solver_fn, gap=-0.005):
     """Keep body_f unchanged in both states across steps with contacts and joint forces."""
     for alias_forces in (False, True):
         with test.subTest(alias_forces=alias_forces):
-            model = _build_rigid_model(device)
+            model = _build_rigid_model(device, gap=gap)
             _run_force_input_contract(test, device, solver_fn, model, alias_forces)
 
 
-def test_jointless_force_inputs_unchanged(test, device, solver_fn):
+def test_jointless_force_inputs_unchanged(test, device, solver_fn, gap=-0.005):
     """Keep body_f unchanged for jointless bodies, where no joint force buffer is involved."""
     for alias_forces in (False, True):
         with test.subTest(alias_forces=alias_forces):
-            model = _build_jointless_model(device)
+            model = _build_jointless_model(device, gap=gap)
             _run_force_input_contract(test, device, solver_fn, model, alias_forces)
 
 
-def test_cloth_force_inputs_unchanged(test, device, solver_fn):
+def test_cloth_force_inputs_unchanged(test, device, solver_fn, gap=-0.005):
     """Keep body_f and particle_f unchanged across steps with elastic and contact forces."""
     for alias_forces in (False, True):
         with test.subTest(alias_forces=alias_forces):
-            model = _build_cloth_model(device)
+            model = _build_cloth_model(device, gap=gap)
             _run_force_input_contract(test, device, solver_fn, model, alias_forces)
 
 
@@ -197,9 +202,9 @@ def _simulate_substeps(model, solver, pipeline, contacts, body_f, particle_f, wr
     return state_0
 
 
-def test_write_once_forces_match_reapplied(test, device, solver_fn):
+def test_write_once_forces_match_reapplied(test, device, solver_fn, gap=-0.005, rtol=1.0e-5, atol=1.0e-6):
     """Match clear-and-reapply substepping when shared forces are written once per step."""
-    model = _build_cloth_model(device)
+    model = _build_cloth_model(device, gap=gap)
     pipeline = newton.CollisionPipeline(model)
     contacts = pipeline.contacts()
     body_f = wp.array([wp.spatial_vector(0.5, 0.0, 0.0, 0.0, 0.0, 0.05)], dtype=wp.spatial_vector, device=device)
@@ -214,7 +219,7 @@ def test_write_once_forces_match_reapplied(test, device, solver_fn):
             result = _simulate_substeps(model, solver, pipeline, contacts, body_f, particle_f, True, use_graph)
             for name in ("body_q", "body_qd", "particle_q", "particle_qd"):
                 np.testing.assert_allclose(
-                    getattr(result, name).numpy(), getattr(reference, name).numpy(), rtol=1.0e-5, atol=1.0e-6
+                    getattr(result, name).numpy(), getattr(reference, name).numpy(), rtol=rtol, atol=atol
                 )
 
 
@@ -356,6 +361,23 @@ for device in devices:
             devices=[device],
             solver_fn=solver_fn,
         )
+    # SolverIPC: CUDA devices only, with the box started above the ground (see _IPC_BOX_GAP)
+    if device.is_cuda:
+        ipc = requires("uipc_warp")(newton.solvers.SolverIPC)
+        for test_name, test_fn in (
+            ("test_rigid_force_inputs_unchanged", test_rigid_force_inputs_unchanged),
+            ("test_jointless_force_inputs_unchanged", test_jointless_force_inputs_unchanged),
+            ("test_cloth_force_inputs_unchanged", test_cloth_force_inputs_unchanged),
+            ("test_write_once_forces_match_reapplied", test_write_once_forces_match_reapplied),
+        ):
+            add_function_test(
+                TestSolverForceInputs,
+                f"{test_name}_ipc",
+                test_fn,
+                devices=[device],
+                solver_fn=ipc,
+                gap=_IPC_BOX_GAP,
+            )
     for solver_name, (solver_fn, with_box) in gradient_solvers.items():
         add_function_test(
             TestSolverForceInputs,

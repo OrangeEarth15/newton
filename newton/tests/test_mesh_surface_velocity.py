@@ -4,6 +4,7 @@
 """Tests for mesh surface velocity in rigid contacts."""
 
 import unittest
+import warnings
 
 import numpy as np
 import warp as wp
@@ -11,6 +12,7 @@ import warp as wp
 import newton
 from newton._src.sim.collide import eval_rigid_contact_surface_velocities
 from newton.solvers.experimental.coupled import SolverCoupled
+from newton.tests.ipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, add_function_test, get_test_devices
 
 
@@ -24,6 +26,12 @@ def _make_solver(name, model):
         return newton.solvers.SolverFeatherstone(model)
     if name == "mujoco":
         return newton.solvers.SolverMuJoCo(model, use_mujoco_contacts=False)
+    if name == "ipc":
+        # the box or sphere of every test starts 1 cm into the plane mesh: SolverIPC moves it out before the first
+        # step, and warns that it did
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="SolverIPC moved parts of the model's start apart")
+            return newton.solvers.SolverIPC(model)
     return newton.solvers.SolverXPBD(model, iterations=5)
 
 
@@ -335,10 +343,10 @@ for test_device in devices:
         test_mesh_surface_velocity_moves_rigid_body_through_coupled_solver,
         devices=[test_device],
     )
-    for name in ("xpbd", "semi_implicit", "featherstone", "vbd", "mujoco"):
-        if name == "vbd" and test_device.is_cpu:
+    for name in ("xpbd", "semi_implicit", "featherstone", "vbd", "mujoco", "ipc"):
+        if name in ("vbd", "ipc") and test_device.is_cpu:
             continue
-        requires = MUJOCO_MODULES if name == "mujoco" else ()
+        requires = MUJOCO_MODULES if name == "mujoco" else ("uipc_warp",) if name == "ipc" else ()
         add_function_test(
             TestMeshSurfaceVelocity,
             f"test_mesh_surface_velocity_moves_rigid_body_{name}",
@@ -364,6 +372,9 @@ for test_device in devices:
             solver_name=name,
         )
 
+
+# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+mark_expected_failures(__name__)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

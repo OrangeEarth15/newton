@@ -710,6 +710,11 @@ solvers = {
         False,
         1e-4,  # Tighter tolerance - directly integrates CoM velocity
     ),
+    "ipc": (
+        requires("uipc_warp")(newton.solvers.SolverIPC),
+        False,
+        1e-4,
+    ),
 }
 
 # Test configurations: different CoM offsets and velocity directions
@@ -735,6 +740,8 @@ linear_velocities = [
 for device in devices:
     for solver_name, (solver_fn, uses_gen_coords, tolerance) in solvers.items():
         if device.is_cuda and solver_name == "mujoco_cpu":
+            continue
+        if device.is_cpu and solver_name == "ipc":
             continue
 
         add_function_test(

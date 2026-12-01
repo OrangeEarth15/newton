@@ -107,13 +107,16 @@ class TestTendonEquilibrium(unittest.TestCase):
     pass
 
 
-def add_test(cls, name, devices):
+def add_test(cls, name, devices, make_solver=None):
     def run(test, device):
         with wp.ScopedDevice(device):
             model, left_idx, right_idx, pulley_idx = build_atwood_equal_weights()
             dt = 1.0 / 60.0 / 16
 
-            solver = newton.solvers.SolverXPBD(model, iterations=8, joint_linear_relaxation=0.8)
+            if make_solver is None:
+                solver = newton.solvers.SolverXPBD(model, iterations=8, joint_linear_relaxation=0.8)
+            else:
+                solver = make_solver(test, model)
             s0 = model.state()
             s1 = model.state()
             control = model.control()
@@ -174,6 +177,18 @@ if wp.is_cuda_available():
     devices.append("cuda:0")
 
 add_test(TestTendonEquilibrium, "equal_weight_atwood", devices)
+
+
+def _ipc(test, model):
+    try:
+        import uipc_warp  # noqa: F401, PLC0415
+    except ImportError:
+        test.skipTest("SolverIPC needs libuipc-warp")
+    return newton.solvers.SolverIPC(model)
+
+
+# SolverIPC runs on CUDA devices only
+add_test(TestTendonEquilibrium, "equal_weight_atwood_ipc", [d for d in devices if d.startswith("cuda")], _ipc)
 
 
 if __name__ == "__main__":

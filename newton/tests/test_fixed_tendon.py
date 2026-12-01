@@ -9,6 +9,7 @@ import warp as wp
 import newton
 from newton._src.utils import is_graph_capture_allocation_enabled
 from newton.solvers import SolverMuJoCo
+from newton.tests.ipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, requires
 
 
@@ -277,6 +278,164 @@ class TestMujocoFixedTendon(unittest.TestCase):
 
     def test_lower_tendon_limit_breach_from_above(self):
         self.run_test_mujoco_fixed_tendon_limit_behavior(self.LimitBreachType.LOWER_LIMIT_FROM_ABOVE)
+
+
+_LENGTH_MJCF = """<?xml version="1.0" ?>
+<mujoco model="two_prismatic_links">
+  <compiler angle="degree"/>
+  <option timestep="0.002" gravity="0 0 0"/>
+  <worldbody>
+    <body name="root" pos="0 0 0">
+      <geom type="box" size="0.1 0.1 0.1" rgba="0.5 0.5 0.5 1"/>
+      <body name="link1" pos="0.0 -0.5 0">
+        <joint name="joint1" type="slide" axis="1 0 0" range="-50.5 50.5"/>
+        <geom solmix="1.0" type="cylinder" size="0.05 0.025" rgba="1 0 0 1" euler="0 90 0"/>
+        <inertial pos="0 0 0" mass="1" diaginertia="0.01 0.01 0.01"/>
+      </body>
+      <body name="link2" pos="-0.0 -0.7 0">
+        <joint name="joint2" type="slide" axis="1 0 0" range="-50.5 50.5"/>
+        <geom type="cylinder" size="0.05 0.025" rgba="0 0 1 1" euler="0 90 0"/>
+        <inertial pos="0 0 0" mass="1" diaginertia="0.01 0.01 0.01"/>
+      </body>
+    </body>
+  </worldbody>
+  <tendon>
+    <fixed name="coupling_tendon" stiffness="2" damping="1" springlength="0.0">
+      <joint joint="joint1" coef="1"/>
+      <joint joint="joint2" coef="1"/>
+    </fixed>
+  </tendon>
+</mujoco>
+"""
+
+_LIMIT_MJCF = """<?xml version="1.0" ?>
+<mujoco model="two_prismatic_links">
+  <compiler angle="degree"/>
+  <option timestep="0.002" gravity="0 0 0"/>
+  <worldbody>
+    <body name="root" pos="0 0 0">
+      <geom type="box" size="0.1 0.1 0.1" rgba="0.5 0.5 0.5 1"/>
+      <body name="link1" pos="0.0 -0.5 0">
+        <joint name="joint1" type="slide" axis="1 0 0" range="-50.5 50.5"/>
+        <geom solmix="1.0" type="cylinder" size="0.05 0.025" rgba="1 0 0 1" euler="0 90 0"/>
+        <inertial pos="0 0 0" mass="1" diaginertia="0.01 0.01 0.01"/>
+      </body>
+      <body name="link2" pos="-0.0 -0.7 0">
+        <joint name="joint2" type="slide" axis="1 0 0" range="-50.5 50.5"/>
+        <geom type="cylinder" size="0.05 0.025" rgba="0 0 1 1" euler="0 90 0"/>
+        <inertial pos="0 0 0" mass="1" diaginertia="0.01 0.01 0.01"/>
+      </body>
+    </body>
+  </worldbody>
+  <tendon>
+    <fixed name="coupling_tendon" range="-1.0 1.0" stiffness="0.0" damping="0.0"
+           solreflimit="0.004 1" solimplimit="0.95 0.99 0.001" springlength="0.0">
+      <joint joint="joint1" coef="1"/>
+      <joint joint="joint2" coef="1"/>
+    </fixed>
+  </tendon>
+</mujoco>
+"""
+
+
+@requires("uipc_warp")
+@unittest.skipUnless(wp.is_cuda_available(), "SolverIPC runs on CUDA devices only")
+class TestFixedTendonIPC(unittest.TestCase):
+    """The fixed-tendon length and limit tests above run with SolverIPC on the same two-world models."""
+
+    @staticmethod
+    def _build_two_world_model(mjcf: str):
+        individual_builder = newton.ModelBuilder(gravity=(0.0, 0.0, 0.0))
+        individual_builder.add_mjcf(mjcf, ignore_inertial_definitions=True)
+        builder = newton.ModelBuilder(gravity=(0.0, 0.0, 0.0))
+        for _ in range(2):
+            builder.add_world(individual_builder)
+        return builder.finalize()
+
+    def test_single_fixed_tendon_length_behaviour_ipc(self):
+        """Test that tendon spring and damping bring the tendon length to its rest length."""
+        model = self._build_two_world_model(_LENGTH_MJCF)
+        state_in = model.state()
+        state_out = model.state()
+        control = model.control()
+        state_in.joint_q.assign([0.5, 0.0, 0.5, 0.0])
+        newton.eval_fk(model, state_in.joint_q, state_in.joint_qd, state_in)
+        solver = newton.solvers.SolverIPC(model)
+
+        dt = 0.02
+        for _ in range(200):
+            solver.step(state_in=state_in, state_out=state_out, contacts=None, control=control, dt=dt)
+            state_in, state_out = state_out, state_in
+
+        joint_q = state_in.joint_q.numpy()
+        q0, q1, q2, q3 = joint_q[0], joint_q[1], joint_q[2], joint_q[3]
+        measured_tendon_length = q0 + q1
+        self.assertAlmostEqual(
+            0.0,
+            measured_tendon_length,
+            places=3,
+            msg=f"Expected tendon length: 0.0, Measured tendon length: {measured_tendon_length}",
+        )
+        self.assertAlmostEqual(q2, q0, places=3, msg=f"Expected joint_q[2]: {q0}, Measured q2: {q2}")
+        self.assertAlmostEqual(q3, q1, places=3, msg=f"Expected joint_q[3]: {q1}, Measured q3: {q3}")
+
+    def _run_limit_behavior_ipc(self, mode: TestMujocoFixedTendon.LimitBreachType):
+        lower_limit = -1.0
+        upper_limit = 1.0
+        joint_start_positions = [0.0, 0.0, 0.0, 0.0]
+        joint_start_velocities = [0.0, 0.0, 0.0, 0.0]
+        if mode is TestMujocoFixedTendon.LimitBreachType.UPPER_LIMIT_FROM_ABOVE:
+            joint_start_positions[0] = upper_limit + 0.1
+        elif mode is TestMujocoFixedTendon.LimitBreachType.UPPER_LIMIT_FROM_BELOW:
+            joint_start_positions[0] = upper_limit - 0.1
+            joint_start_velocities[0] = 1.0
+        elif mode is TestMujocoFixedTendon.LimitBreachType.LOWER_LIMIT_FROM_BELOW:
+            joint_start_positions[0] = lower_limit - 0.1
+        elif mode is TestMujocoFixedTendon.LimitBreachType.LOWER_LIMIT_FROM_ABOVE:
+            joint_start_positions[0] = lower_limit + 0.1
+            joint_start_velocities[0] = -1.0
+
+        joint_start_positions[2] = joint_start_positions[0]
+        joint_start_velocities[2] = joint_start_velocities[0]
+
+        model = self._build_two_world_model(_LIMIT_MJCF)
+        state_in = model.state()
+        state_out = model.state()
+        control = model.control()
+        state_in.joint_q.assign(joint_start_positions)
+        state_in.joint_qd.assign(joint_start_velocities)
+        newton.eval_fk(model, state_in.joint_q, state_in.joint_qd, state_in)
+        solver = newton.solvers.SolverIPC(model)
+
+        dt = 0.02
+        for _ in range(20):
+            solver.step(state_in=state_in, state_out=state_out, contacts=None, control=control, dt=dt)
+            state_in, state_out = state_out, state_in
+
+        joint_q = state_in.joint_q.numpy()
+        q0, q1, q2, q3 = joint_q[0], joint_q[1], joint_q[2], joint_q[3]
+        measured_tendon_length = q0 + q1
+        self.assertTrue(
+            lower_limit < measured_tendon_length < upper_limit,
+            f"Allowed range is {lower_limit} to {upper_limit}. measured length is {measured_tendon_length}",
+        )
+        self.assertAlmostEqual(q2, q0, places=3, msg=f"Expected joint_q[2]: {q0}, Measured q2: {q2}")
+        self.assertAlmostEqual(q3, q1, places=3, msg=f"Expected joint_q[3]: {q1}, Measured q3: {q3}")
+
+    def test_upper_tendon_limit_breach_from_above_ipc(self):
+        self._run_limit_behavior_ipc(TestMujocoFixedTendon.LimitBreachType.UPPER_LIMIT_FROM_ABOVE)
+
+    def test_upper_tendon_limit_breach_from_below_ipc(self):
+        self._run_limit_behavior_ipc(TestMujocoFixedTendon.LimitBreachType.UPPER_LIMIT_FROM_BELOW)
+
+    def test_lower_tendon_limit_breach_from_below_ipc(self):
+        self._run_limit_behavior_ipc(TestMujocoFixedTendon.LimitBreachType.LOWER_LIMIT_FROM_BELOW)
+
+    def test_lower_tendon_limit_breach_from_above_ipc(self):
+        self._run_limit_behavior_ipc(TestMujocoFixedTendon.LimitBreachType.LOWER_LIMIT_FROM_ABOVE)
+
+
+mark_expected_failures(__name__)
 
 
 if __name__ == "__main__":

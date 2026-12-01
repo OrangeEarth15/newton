@@ -16,6 +16,7 @@ import warp as wp
 
 import newton
 from newton.examples.basic.example_basic_conveyor_forces import ConveyorForceModel
+from newton.tests.ipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import (
     MODULE_LOAD_OUTPUT_RE,
     MUJOCO_MODULES,
@@ -48,6 +49,8 @@ def _make_solver(solver_name, model):
             nconmax=100,
             ls_iterations=100,
         )
+    if solver_name == "ipc":
+        return newton.solvers.SolverIPC(model)
     return newton.solvers.SolverXPBD(model)
 
 
@@ -112,7 +115,7 @@ def run_conveyor(
     state_0, state_1 = model.state(), model.state()
     control = model.control()
     collision_pipeline = newton.CollisionPipeline(
-        model, rigid_contact_max=solver.get_max_contact_count() if solver_name == "mujoco" else None
+        model, rigid_contact_max=solver.get_max_contact_count() if solver_name in {"mujoco", "ipc"} else None
     )
     contacts = collision_pipeline.contacts()
     solver_observables = solver.observables(
@@ -149,7 +152,8 @@ def run_conveyor(
         for _ in range(substeps):
             state_0.clear_forces()
             conveyor.apply(state_0)
-            collision_pipeline.collide(state_0, contacts)
+            if solver_name != "ipc":
+                collision_pipeline.collide(state_0, contacts)
             solver.step(state_0, state_1, control, contacts, sim_dt, observables=solver_observables)
             conveyor.update(contacts, solver_observables, state_1, sim_dt)
             if collect_diagnostics:
@@ -234,7 +238,7 @@ def run_multi_belt(device, solver_name, belts, box_xy, *, box_half=(0.45, 0.2, 0
     state_0, state_1 = model.state(), model.state()
     control = model.control()
     collision_pipeline = newton.CollisionPipeline(
-        model, rigid_contact_max=solver.get_max_contact_count() if solver_name == "mujoco" else None
+        model, rigid_contact_max=solver.get_max_contact_count() if solver_name in {"mujoco", "ipc"} else None
     )
     contacts = collision_pipeline.contacts()
     solver_observables = solver.observables(
@@ -257,7 +261,8 @@ def run_multi_belt(device, solver_name, belts, box_xy, *, box_half=(0.45, 0.2, 0
         for _ in range(substeps):
             state_0.clear_forces()
             conveyor.apply(state_0)
-            collision_pipeline.collide(state_0, contacts)
+            if solver_name != "ipc":
+                collision_pipeline.collide(state_0, contacts)
             solver.step(state_0, state_1, control, contacts, sim_dt, observables=solver_observables)
             conveyor.update(contacts, solver_observables, state_1, sim_dt)
             state_0, state_1 = state_1, state_0
@@ -463,9 +468,30 @@ def test_backend_parity(test, device, _solver_name):
     test.assertLess(spread, 0.6, f"backends disagree on transport distance: {ys}")
 
 
+def test_backend_parity_ipc(test, device, _solver_name):
+    """Verify XPBD, VBD and SolverIPC agree on transport distance."""
+    ys = {}
+    for name in ("xpbd", "vbd", "ipc"):
+        positions, _ = run_conveyor(device, name, velocity=wp.vec3(0.0, 2.0, 0.0), frames=120)
+        ys[name] = float(positions[-1][1])
+    test.assertTrue(all(np.isfinite(v) for v in ys.values()), f"non-finite result: {ys}")
+    spread = max(ys.values()) - min(ys.values())
+    test.assertLess(spread, 0.6, f"backends disagree on transport distance: {ys}")
+
+
 @requires(*MUJOCO_MODULES)
 class TestConveyorForces(NewtonTestCase):
     """Scenario matrix for the force-based conveyor model."""
+
+    def setUp(self):
+        """Allow the lazy module-load messages these scenes emit."""
+        super().setUp()
+        self.allowOutputRegex(MODULE_LOAD_OUTPUT_RE, stream="stdout")
+
+
+@requires("uipc_warp")
+class TestConveyorForcesIPC(NewtonTestCase):
+    """Scenario matrix for the force-based conveyor model using SolverIPC's CONTACT_F observable."""
 
     def setUp(self):
         """Allow the lazy module-load messages these scenes emit."""
@@ -520,6 +546,23 @@ for _device in _cuda_devices:
         devices=[_device],
         _solver_name=REFERENCE_SOLVER,
     )
+    for _case_name, _case_fn in _cases:
+        add_function_test(
+            TestConveyorForcesIPC,
+            f"test_{_case_name}_ipc",
+            _case_fn,
+            devices=[_device],
+            solver_name="ipc",
+        )
+    add_function_test(
+        TestConveyorForcesIPC,
+        "test_backend_parity_ipc",
+        test_backend_parity_ipc,
+        devices=[_device],
+        _solver_name="ipc",
+    )
+
+mark_expected_failures(__name__)
 
 
 if __name__ == "__main__":

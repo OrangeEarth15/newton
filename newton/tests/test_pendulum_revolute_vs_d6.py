@@ -5,6 +5,7 @@ import os
 import unittest
 
 import numpy as np
+import warp as wp
 
 import newton
 from newton.tests.unittest_utils import requires
@@ -13,6 +14,22 @@ from newton.tests.unittest_utils import requires
 class TestPendulumRevoluteVsD6(unittest.TestCase):
     @requires("pxr.Usd")
     def test_pendulum_revolute_vs_d6_mujoco(self):
+        def make_solver(model):
+            try:
+                return newton.solvers.SolverMuJoCo(model, use_mujoco_cpu=False, disable_contacts=True, iterations=2)
+            except Exception as e:
+                self.skipTest(f"SolverMuJoCo unavailable: {e}")
+
+        self._check_pendulums(make_solver)
+
+    @requires("pxr.Usd", "uipc_warp")
+    def test_pendulum_revolute_vs_d6_ipc(self):
+        # the bodies have no collision shapes, so SolverIPC has no contact to find
+        if not wp.get_device().is_cuda:
+            self.skipTest("SolverIPC runs on CUDA devices only")
+        self._check_pendulums(newton.solvers.SolverIPC)
+
+    def _check_pendulums(self, make_solver):
         # Load the USD file
         usd_path = os.path.join(os.path.dirname(__file__), "assets", "pendulum_revolute_vs_d6.usda")
 
@@ -66,11 +83,7 @@ class TestPendulumRevoluteVsD6(unittest.TestCase):
         # Evaluate FK for initial state
         newton.eval_fk(model, state_0.joint_q, state_0.joint_qd, state_0)
 
-        # Simulate with SolverMuJoCo (Warp backend)
-        try:
-            solver = newton.solvers.SolverMuJoCo(model, use_mujoco_cpu=False, disable_contacts=True, iterations=2)
-        except Exception as e:
-            self.skipTest(f"SolverMuJoCo unavailable: {e}")
+        solver = make_solver(model)
 
         sim_dt = 1.0 / 240.0
         steps = 480

@@ -15,10 +15,11 @@ import numpy as np
 import warp as wp
 
 import newton
-from newton.tests.unittest_utils import add_function_test, get_selected_cuda_test_devices
+from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.unittest_utils import add_function_test, get_selected_cuda_test_devices, requires
 
 
-def test_shapes_never_exceed_initial_z(test, device):
+def test_shapes_never_exceed_initial_z(test, device, solver_fn=None):
     """
     Test that shapes falling onto a ground mesh never exceed their initial z position.
 
@@ -182,22 +183,29 @@ def test_shapes_never_exceed_initial_z(test, device):
 
     initial_positions = np.array(initial_positions, dtype=np.float32)
 
-    # Create collision pipeline with nxn broad phase
-    collision_pipeline = newton.CollisionPipeline(model, broad_phase="nxn")
+    if solver_fn is None:
+        # Create collision pipeline with nxn broad phase
+        collision_pipeline = newton.CollisionPipeline(model, broad_phase="nxn")
 
-    # XPBD solver with exact same config as example
-    solver = newton.solvers.SolverXPBD(
-        model,
-        iterations=2,
-        rigid_contact_relaxation=0.8,
-        angular_damping=0.0,
-    )
+        # XPBD solver with exact same config as example
+        solver = newton.solvers.SolverXPBD(
+            model,
+            iterations=2,
+            rigid_contact_relaxation=0.8,
+            angular_damping=0.0,
+        )
+    else:
+        # a solver that finds its own contacts
+        collision_pipeline = None
+        solver = solver_fn(model)
 
     state_0 = model.state()
     state_1 = model.state()
     control = model.control()
-    contacts = collision_pipeline.contacts()
-    collision_pipeline.collide(state_0, contacts)
+    contacts = None
+    if collision_pipeline is not None:
+        contacts = collision_pipeline.contacts()
+        collision_pipeline.collide(state_0, contacts)
 
     newton.eval_fk(model, model.joint_q, model.joint_qd, state_0)
 
@@ -216,7 +224,8 @@ def test_shapes_never_exceed_initial_z(test, device):
         # Simulate one frame (same as example)
         for _ in range(sim_substeps):
             state_0.clear_forces()
-            collision_pipeline.collide(state_0, contacts)
+            if collision_pipeline is not None:
+                collision_pipeline.collide(state_0, contacts)
             solver.step(state_0, state_1, control, contacts, sim_dt)
             state_0, state_1 = state_1, state_0
 
@@ -239,6 +248,14 @@ add_function_test(
     test_shapes_never_exceed_initial_z,
     devices=get_selected_cuda_test_devices(),
 )
+add_function_test(
+    TestShapesNoBounce,
+    "test_shapes_never_exceed_initial_z_ipc",
+    test_shapes_never_exceed_initial_z,
+    devices=get_selected_cuda_test_devices(),
+    solver_fn=requires("uipc_warp")(newton.solvers.SolverIPC),
+)
+mark_expected_failures(__name__)
 
 
 if __name__ == "__main__":

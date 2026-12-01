@@ -12,6 +12,7 @@ import warp as wp
 import newton
 from newton.solvers import SolverFeatherstone, SolverMuJoCo, SolverSemiImplicit, SolverSteel
 from newton.solvers.experimental.coupled import ModelView, SolverCoupled
+from newton.tests.ipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import (
     MUJOCO_MODULES,
     add_function_test,
@@ -445,15 +446,76 @@ class TestJointSprings(unittest.TestCase):
         np.testing.assert_allclose(solver.mj_model.qpos_spring, [0], atol=1e-7)
 
 
+def _check_imported_spring_force(test, device, solver_fn):
+    """Accelerate an undriven unit-mass slider for one step using its imported spring."""
+    model = _slider_builder(register=True).finalize(device=device)
+    solver = solver_fn(model)
+    state, out = model.state(), model.state()
+    newton.eval_fk(model, model.joint_q, model.joint_qd, state)
+    solver.step(state, out, model.control(), None, 0.001)
+    newton.eval_ik(model, out, out.joint_q, out.joint_qd)
+    np.testing.assert_allclose(out.joint_qd.numpy(), [0.0005], rtol=1e-4, atol=1e-7)
+
+
+def _check_passive_spring_preload_and_drive(test, device, solver_fn, joint_type, outside, implicit=False):
+    """Step a driven, sprung and damped joint once from inside or outside its limits, with the forces at the step's
+    start (explicit), or with ``implicit`` at its end, as implicit Euler takes them."""
+    builder = newton.ModelBuilder(gravity=(0, 0, 0))
+    body = builder.add_link(mass=1.0, inertia=wp.mat33(np.eye(3)), lock_inertia=True)
+    joint = getattr(builder, "add_joint_" + joint_type)(
+        -1,
+        body,
+        stiffness=2,
+        rest_q=2,
+        damping=0.5,
+        target_q=0.5,
+        target_qd=0.0,
+        target_ke=3,
+        target_kd=0,
+        limit_lower=-1,
+        limit_upper=1,
+        limit_ke=0,
+        limit_kd=0,
+    )
+    builder.add_articulation([joint])
+    q = 1.2 if outside else 0.2
+    builder.joint_q[0] = q
+    builder.joint_qd[0] = 0.1
+    model = builder.finalize(device=device)
+    solver = solver_fn(model)
+    state, out = model.state(), model.state()
+    newton.eval_fk(model, model.joint_q, model.joint_qd, state)
+    solver.step(state, out, model.control(), None, 0.001)
+    newton.eval_ik(model, out, out.joint_q, out.joint_qd)
+    if implicit:
+        # (qd' - qd) / dt = 2 (2 - q - dt qd') - 0.5 qd' + 3 (0.5 - q - dt qd') for unit inertia
+        ke = 0 if outside else 3
+        expected = (0.1 / 0.001 + 2 * (2 - q) + ke * (0.5 - q)) / (1 / 0.001 + (2 + ke) * 0.001 + 0.5)
+    else:
+        expected = 0.1 + 0.001 * (2 * (2 - q) - 0.5 * 0.1 + (0 if outside else 3 * (0.5 - q)))
+    np.testing.assert_allclose(out.joint_qd.numpy(), [expected], atol=1e-6)
+
+
+def _check_spring_equilibrium(test, device, solver_fn, joint_type):
+    """Keep a scalar joint at its spring rest coordinate without a drive."""
+    builder = newton.ModelBuilder(gravity=(0, 0, 0))
+    body = builder.add_link(mass=1.0, inertia=wp.mat33(np.eye(3)), lock_inertia=True)
+    joint = getattr(builder, "add_joint_" + joint_type)(-1, body, stiffness=3, rest_q=0.4)
+    builder.add_articulation([joint])
+    builder.joint_q[0] = 0.4
+    model = builder.finalize(device=device)
+    solver = solver_fn(model)
+    state, out = model.state(), model.state()
+    newton.eval_fk(model, model.joint_q, model.joint_qd, state)
+    solver.step(state, out, model.control(), None, 0.001)
+    newton.eval_ik(model, out, out.joint_q, out.joint_qd)
+    np.testing.assert_allclose(out.joint_q.numpy(), [0.4], atol=1e-7)
+    np.testing.assert_allclose(out.joint_qd.numpy(), [0.0], atol=1e-7)
+
+
 class TestJointSpringDynamics(unittest.TestCase):
     def _check_imported_spring_force(self, solver_cls, **kwargs):
-        model = _slider_builder(register=True).finalize(device="cpu")
-        solver = solver_cls(model, **kwargs)
-        state, out = model.state(), model.state()
-        newton.eval_fk(model, model.joint_q, model.joint_qd, state)
-        solver.step(state, out, model.control(), None, 0.001)
-        newton.eval_ik(model, out, out.joint_q, out.joint_qd)
-        np.testing.assert_allclose(out.joint_qd.numpy(), [0.0005], rtol=1e-4, atol=1e-7)
+        _check_imported_spring_force(self, "cpu", lambda model: solver_cls(model, **kwargs))
 
     def test_imported_spring_force(self):
         """Accelerate an undriven unit-mass slider using its imported spring."""
@@ -528,35 +590,9 @@ class TestJointSpringDynamics(unittest.TestCase):
             (SolverFeatherstone, SolverSemiImplicit), ("revolute", "prismatic"), (False, True)
         ):
             with self.subTest(solver=solver_cls.__name__, joint_type=joint_type, outside=outside):
-                builder = newton.ModelBuilder(gravity=(0, 0, 0))
-                body = builder.add_link(mass=1.0, inertia=wp.mat33(np.eye(3)), lock_inertia=True)
-                joint = getattr(builder, "add_joint_" + joint_type)(
-                    -1,
-                    body,
-                    stiffness=2,
-                    rest_q=2,
-                    damping=0.5,
-                    target_q=0.5,
-                    target_qd=0.0,
-                    target_ke=3,
-                    target_kd=0,
-                    limit_lower=-1,
-                    limit_upper=1,
-                    limit_ke=0,
-                    limit_kd=0,
+                _check_passive_spring_preload_and_drive(
+                    self, "cpu", lambda model, cls=solver_cls: cls(model, angular_damping=0.0), joint_type, outside
                 )
-                builder.add_articulation([joint])
-                q = 1.2 if outside else 0.2
-                builder.joint_q[0] = q
-                builder.joint_qd[0] = 0.1
-                model = builder.finalize(device="cpu")
-                solver = solver_cls(model, angular_damping=0.0)
-                state, out = model.state(), model.state()
-                newton.eval_fk(model, model.joint_q, model.joint_qd, state)
-                solver.step(state, out, model.control(), None, 0.001)
-                newton.eval_ik(model, out, out.joint_q, out.joint_qd)
-                force = 2 * (2 - q) - 0.5 * 0.1 + (0 if outside else 3 * (0.5 - q))
-                np.testing.assert_allclose(out.joint_qd.numpy(), [0.1 + 0.001 * force], atol=1e-6)
 
     @requires(*MUJOCO_MODULES)
     def test_d6_springs_after_quaternion_joint(self):
@@ -608,23 +644,16 @@ class TestJointSpringDynamics(unittest.TestCase):
         """Keep scalar joints at their spring rest coordinates without installing drives."""
         for solver_cls, joint_type in product(CPU_SOLVER_KWARGS, ("revolute", "prismatic")):
             with self.subTest(solver=solver_cls.__name__, joint_type=joint_type):
-                builder = newton.ModelBuilder(gravity=(0, 0, 0))
-                body = builder.add_link(mass=1.0, inertia=wp.mat33(np.eye(3)), lock_inertia=True)
-                joint = getattr(builder, "add_joint_" + joint_type)(-1, body, stiffness=3, rest_q=0.4)
-                builder.add_articulation([joint])
-                builder.joint_q[0] = 0.4
-                model = builder.finalize(device="cpu")
-                solver = solver_cls(model, **CPU_SOLVER_KWARGS[solver_cls])
-                state, out = model.state(), model.state()
-                newton.eval_fk(model, model.joint_q, model.joint_qd, state)
-                solver.step(state, out, model.control(), None, 0.001)
-                newton.eval_ik(model, out, out.joint_q, out.joint_qd)
-                np.testing.assert_allclose(out.joint_q.numpy(), [0.4], atol=1e-7)
-                np.testing.assert_allclose(out.joint_qd.numpy(), [0.0], atol=1e-7)
+                _check_spring_equilibrium(
+                    self, "cpu", lambda model, cls=solver_cls: cls(model, **CPU_SOLVER_KWARGS[cls]), joint_type
+                )
 
 
-def test_angular_spring_quaternion_sign_and_preload(test, device):
-    """Preserve scalar preload and quaternion-sign invariance while reusing each joint model."""
+def test_angular_spring_quaternion_sign_and_preload(test, device, solver_fn=None, implicit_rtol=None):
+    """Preserve scalar preload and quaternion-sign invariance while reusing each joint model.
+
+    With ``implicit_rtol`` the expected velocity is implicit Euler's, the spring taken at the end of the step, within
+    that relative tolerance."""
     for joint_type in ("revolute", "d6"):
         builder = newton.ModelBuilder(gravity=(0, 0, 0))
         body = builder.add_link(mass=1.0, inertia=wp.mat33(np.eye(3)), lock_inertia=True)
@@ -638,7 +667,7 @@ def test_angular_spring_quaternion_sign_and_preload(test, device):
             )
         builder.add_articulation([joint])
         model = builder.finalize(device=device)
-        solver = SolverSemiImplicit(model, angular_damping=0.0)
+        solver = SolverSemiImplicit(model, angular_damping=0.0) if solver_fn is None else solver_fn(model)
         state, out = model.state(), model.state()
         control = model.control()
         for negative, (angle, rest) in product((False, True), ((0.4, 0.4), (-2.8, 3.0), (2.8, -3.0), (0.4, 7.0))):
@@ -654,13 +683,17 @@ def test_angular_spring_quaternion_sign_and_preload(test, device):
                     state.body_q.assign(poses)
                 solver.step(state, out, control, None, 0.001)
                 newton.eval_ik(model, out, out.joint_q, out.joint_qd)
-                np.testing.assert_allclose(out.joint_qd.numpy(), [0.01 * (rest - angle)], atol=1e-6)
+                if implicit_rtol is None:
+                    np.testing.assert_allclose(out.joint_qd.numpy(), [0.01 * (rest - angle)], atol=1e-6)
+                else:
+                    # unit inertia, stiffness 10, dt 1e-3: (qd' - 0) / dt = 10 (rest - angle - dt qd')
+                    expected = 0.01 * (rest - angle) / (1.0 + 10.0 * 1.0e-6)
+                    np.testing.assert_allclose(out.joint_qd.numpy(), [expected], rtol=implicit_rtol, atol=1e-9)
 
 
-@requires(*MUJOCO_MODULES)
-def test_cuda_graph_runtime_updates(test, device):
+def test_cuda_graph_runtime_updates(test, device, solver_classes=None):
     """Apply core spring updates to already captured solver steps."""
-    for solver_cls in (SolverFeatherstone, SolverSemiImplicit, SolverMuJoCo, SolverSteel):
+    for solver_cls in solver_classes or (SolverFeatherstone, SolverSemiImplicit, SolverMuJoCo, SolverSteel):
         with test.subTest(solver=solver_cls.__name__):
             model = _slider_builder(register=True).finalize(device=device)
             kwargs = {"use_mujoco_cpu": False} if solver_cls == SolverMuJoCo else {}
@@ -693,10 +726,114 @@ add_function_test(
 add_function_test(
     TestJointSpringDynamics,
     "test_cuda_graph_runtime_updates",
-    test_cuda_graph_runtime_updates,
+    requires(*MUJOCO_MODULES)(test_cuda_graph_runtime_updates),
     devices=get_cuda_test_devices(),
 )
 
+# SolverIPC: CUDA devices only. Its drives, springs and damping are exact for implicit Euler: taken at the end of the
+# step, they differ from the explicit forces of these one-step checks by (k dt + c) dt / m of the step's velocity
+# change, 5e-4 for the damping of 0.5 below, past the checks' 1e-6. Its checks expect implicit Euler's velocity
+# (docs/solvers/ipc.rst > "Joints", Drives, springs and damping).
+_ipc = requires("uipc_warp")(newton.solvers.SolverIPC)
+add_function_test(
+    TestJointSpringDynamics,
+    "test_imported_spring_force_ipc",
+    _check_imported_spring_force,
+    devices=get_cuda_test_devices(),
+    solver_fn=_ipc,
+)
+for _joint_type in ("revolute", "prismatic"):
+    add_function_test(
+        TestJointSpringDynamics,
+        f"test_passive_spring_preload_and_drive_{_joint_type}_ipc",
+        _check_passive_spring_preload_and_drive,
+        devices=get_cuda_test_devices(),
+        solver_fn=_ipc,
+        joint_type=_joint_type,
+        outside=False,
+        implicit=True,
+    )
+    add_function_test(
+        TestJointSpringDynamics,
+        f"test_passive_spring_preload_and_drive_outside_limit_{_joint_type}_ipc",
+        _check_passive_spring_preload_and_drive,
+        devices=get_cuda_test_devices(),
+        solver_fn=_ipc,
+        joint_type=_joint_type,
+        outside=True,
+        implicit=True,
+    )
+    add_function_test(
+        TestJointSpringDynamics,
+        f"test_spring_equilibrium_{_joint_type}_ipc",
+        _check_spring_equilibrium,
+        devices=get_cuda_test_devices(),
+        solver_fn=_ipc,
+        joint_type=_joint_type,
+    )
+# SolverIPC's velocity after the step is implicit Euler's within 4e-5 of itself here (the near-rigid affine body and the
+# solve's tolerances), and the spring's preload past a half turn and the quaternion's sign do not change it
+add_function_test(
+    TestJointSpringDynamics,
+    "test_angular_spring_quaternion_sign_and_preload_ipc",
+    test_angular_spring_quaternion_sign_and_preload,
+    devices=get_cuda_test_devices(),
+    solver_fn=_ipc,
+    implicit_rtol=1.0e-4,
+)
+add_function_test(
+    TestJointSpringDynamics,
+    "test_cuda_graph_runtime_updates_ipc",
+    test_cuda_graph_runtime_updates,
+    devices=get_cuda_test_devices(),
+    solver_classes=(_ipc,),
+)
+
+
+def _check_d6_springs_after_quaternion_joint_ipc(test, device):
+    """Index D6 rest coordinates correctly after a ball joint changes the coordinate offset, with SolverIPC: a D6 joint
+    of two linear and three angular axes, whose springs take the body at implicit Euler's rates (here the explicit
+    step's to 2e-9: the springs' ``k dt^2 / m`` is 2e-6 of them)."""
+    builder = newton.ModelBuilder(gravity=(0, 0, 0))
+    ball = builder.add_link(mass=1.0, inertia=wp.mat33(np.eye(3)), lock_inertia=True)
+    builder.add_articulation([builder.add_joint_ball(-1, ball)])
+    body = builder.add_link(mass=1.0, inertia=wp.mat33(np.eye(3)), lock_inertia=True)
+    joint = builder.add_joint_d6(
+        -1,
+        body,
+        linear_axes=[
+            newton.ModelBuilder.JointDofConfig(axis=newton.Axis.X, stiffness=2, rest_q=0.3),
+            newton.ModelBuilder.JointDofConfig(axis=newton.Axis.Y, stiffness=4, rest_q=0.2),
+        ],
+        angular_axes=[
+            newton.ModelBuilder.JointDofConfig(axis=newton.Axis.X, stiffness=2, rest_q=0.1),
+            newton.ModelBuilder.JointDofConfig(axis=newton.Axis.Y, stiffness=4, rest_q=-0.2),
+            newton.ModelBuilder.JointDofConfig(axis=newton.Axis.Z, stiffness=5, rest_q=0.3),
+        ],
+    )
+    builder.add_articulation([joint])
+    model = builder.finalize(device=device)
+    solver = _ipc(
+        model,
+        newton.solvers.SolverIPC.Config(newton_velocity_tolerance=1e-9, newton_transrate_tolerance=1e-9),
+    )
+    state, out = model.state(), model.state()
+    newton.eval_fk(model, model.joint_q, model.joint_qd, state)
+    solver.step(state, out, model.control(), None, 0.001)
+    newton.eval_ik(model, out, out.joint_q, out.joint_qd)
+    np.testing.assert_allclose(out.joint_qd.numpy()[3:], [0.0006, 0.0008, 0.0002, -0.0008, 0.0015], atol=1e-7)
+
+
+add_function_test(
+    TestJointSpringDynamics,
+    "test_d6_springs_after_quaternion_joint_ipc",
+    _check_d6_springs_after_quaternion_joint_ipc,
+    devices=get_cuda_test_devices(),
+)
+
+
+# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+mark_expected_failures(__name__)
 
 if __name__ == "__main__":
     unittest.main()

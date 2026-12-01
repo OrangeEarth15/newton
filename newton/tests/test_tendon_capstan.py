@@ -12,6 +12,7 @@ import sys
 import unittest
 import warnings
 from itertools import pairwise
+from types import SimpleNamespace
 
 import numpy as np
 import warp as wp
@@ -28,7 +29,80 @@ from newton._src.solvers.xpbd.tendon_kernels import solve_tendon_slip, solve_ten
 from newton.examples.tendon.example_tendon_capstan_friction import Example as CapstanFrictionExample
 from newton.examples.tendon.example_tendon_mujoco_switch import Example as MujocoSwitchExample
 from newton.examples.tendon.utils import get_tendon_total_lengths
+from newton.tests.ipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import StdOutCapture, sanitize_identifier
+
+# ----------------------------------------------------------------------------------------------- SolverIPC variants
+# SolverIPC runs Newton's tendons as terms of its implicit step (docs/solvers/ipc.rst, "Newton's tendons"). The tests
+# below that are about the tendons' physics or their state, and not about how SolverXPBD or SolverVBD solve them, run
+# with it too: the loops over the tendon solvers take it on CUDA devices (``tendon_solvers``), and the tests whose runs
+# build SolverXPBD in a helper run again with SolverIPC in those helpers (``_with_ipc``). SolverIPC takes no D6 joint
+# of the planar weights' axes: in those runs a weight hangs on a vertical slider (a D6 joint of the z axis), or on a
+# free joint where it also moves sideways, every force on it lying in the cable's plane.
+
+
+def _ipc_ready(device) -> bool:
+    if not wp.get_device(device).is_cuda:
+        return False
+    try:
+        import uipc_warp  # noqa: F401, PLC0415
+    except ImportError:
+        return False
+    return True
+
+
+def ipc_solver(model, iterations=None, joint_linear_relaxation=None, **options):
+    """SolverIPC as the tests build Newton's other tendon solvers: it has no iteration count or relaxation (its Newton
+    loop ends on its tolerances) and no material sweeps (it has no material solve); it takes the activation
+    tolerance. Its kinematic bodies jump to the poses the tests write, as SolverXPBD's and SolverVBD's: the tests take
+    them as guides no load moves, where SolverIPC's default would pull a kinematic body of mass toward its pose."""
+    del iterations, joint_linear_relaxation
+    keep = {k: v for k, v in options.items() if k == "tendon_activation_tol"}
+    return newton.solvers.SolverIPC(model, newton.solvers.SolverIPC.Config(kinematic_motion="jump", **keep))
+
+
+ipc_solver.__name__ = "SolverIPC"
+
+
+def tendon_solvers(device) -> tuple:
+    """The solvers of Newton's tendons on ``device``: SolverXPBD, SolverVBD, and SolverIPC on a CUDA device."""
+    solvers = (newton.solvers.SolverXPBD, newton.solvers.SolverVBD)
+    return (*solvers, ipc_solver) if _ipc_ready(device) else solvers
+
+
+# the solver of the helpers' runs (None: SolverXPBD with each helper's settings) and the joints of their weights
+_RUNS = {"solver": None, "ipc_joints": False}
+
+
+def _make_solver(model, **xpbd_options):
+    """The solver of a helper's run: SolverXPBD with ``xpbd_options``, or the solver ``_with_ipc`` sets."""
+    if _RUNS["solver"] is None:
+        return newton.solvers.SolverXPBD(model, **xpbd_options)
+    return _RUNS["solver"](model, **xpbd_options)
+
+
+def _span_tension(solver, dt):
+    """The spans' tensions of the last step [N]: XPBD's multipliers over ``dt``, SolverIPC's spring and damper parts."""
+    if isinstance(solver, newton.solvers.SolverXPBD):
+        return -solver.tendon_segment_lambda.numpy() / dt
+    return np.maximum(
+        solver.tendon_segment_material_tension.numpy() + solver.tendon_segment_damping_tension.numpy(), 0.0
+    )
+
+
+def _with_ipc(test_fn):
+    """``test_fn`` run with SolverIPC in the helpers (and the weights on the joints SolverIPC takes)."""
+
+    def run(test, device):
+        if not _ipc_ready(device):
+            test.skipTest("SolverIPC needs a CUDA device and libuipc-warp")
+        _RUNS.update(solver=ipc_solver, ipc_joints=True)
+        try:
+            test_fn(test, device)
+        finally:
+            _RUNS.update(solver=None, ipc_joints=False)
+
+    return run
 
 
 @wp.kernel
@@ -117,11 +191,17 @@ def _box_on_planar_joint(builder, pos, mass, half_extent, z_limits=None, vertica
     if z_limits is not None:
         z_dof = dof(axis=Axis.Z, limit_lower=z_limits[0], limit_upper=z_limits[1])
     linear_axes = [z_dof] if vertical_only else [dof(axis=Axis.X), z_dof]
+    angular_axes = [dof(axis=Axis.Y)]
+    if _RUNS["ipc_joints"]:
+        # a vertical slider, or a free joint (module comment, "SolverIPC variants")
+        angular_axes = [] if vertical_only else [dof(axis=a) for a in (Axis.X, Axis.Y, Axis.Z)]
+        if not vertical_only:
+            linear_axes = [dof(axis=Axis.X), dof(axis=Axis.Y), z_dof]
     joint = builder.add_joint_d6(
         parent=-1,
         child=body,
         linear_axes=linear_axes,
-        angular_axes=[dof(axis=Axis.Y)],
+        angular_axes=angular_axes,
         parent_xform=wp.transform(p=pos),
         child_xform=wp.transform(),
     )
@@ -862,7 +942,7 @@ def build_kinematic_rolling_transport(mu=10.0, *, pre_stretch=0.0):
 
 def run_model(model, num_frames=80, substeps=12, fps=60, return_solver=False):
     dt = 1.0 / fps / substeps
-    solver = newton.solvers.SolverXPBD(model, iterations=8, joint_linear_relaxation=0.8)
+    solver = _make_solver(model, iterations=8, joint_linear_relaxation=0.8)
     state_0 = model.state()
     state_1 = model.state()
     control = model.control()
@@ -1441,7 +1521,7 @@ def _dynamic_capstan_metrics(device, mu, num_frames=40):
     model, left_idx, right_idx, pulley_idx = build_dynamic_pulley_atwood(mu=mu, compliance=3.0e-8)
     substeps = 12
     dt = 1.0 / 60.0 / substeps
-    solver = newton.solvers.SolverXPBD(model, iterations=8, joint_linear_relaxation=0.8)
+    solver = _make_solver(model, iterations=8, joint_linear_relaxation=0.8)
     state_0 = model.state()
     state_1 = model.state()
     control = model.control()
@@ -1476,7 +1556,7 @@ def _kinematic_capstan_metrics(device, mu, num_frames=100, substeps=12, fps=60):
     # tension ratio) is phase-dependent. The robust slip-vs-lock signal is the PEAK travel over the
     # run: a locked cable never moves much, a slipping one reaches large travel regardless of phase.
     model, _left_idx, right_idx, pulley_idx = build_kinematic_pulley_atwood(mu=mu, compliance=3.0e-7)
-    solver = newton.solvers.SolverXPBD(model, iterations=8, joint_linear_relaxation=0.8)
+    solver = _make_solver(model, iterations=8, joint_linear_relaxation=0.8)
     state_0, state_1 = model.state(), model.state()
     control = model.control()
     collision_pipeline = newton.CollisionPipeline(model)
@@ -1640,7 +1720,7 @@ def test_loaded_dynamic_route_matches_fixed_route(test, device):
 
 def _capstan_hysteresis_history(mu=0.2):
     model, _left_idx, _pulley_idx, right_idx = build_kinematic_capstan_hysteresis(mu=mu)
-    solver = newton.solvers.SolverXPBD(model, iterations=16, joint_linear_relaxation=1.0)
+    solver = _make_solver(model, iterations=16, joint_linear_relaxation=1.0)
     state_0 = model.state()
     state_1 = model.state()
     control = model.control()
@@ -1671,7 +1751,8 @@ def _capstan_hysteresis_history(mu=0.2):
 
 
 def _run_mujoco_switch_example(num_frames=220):
-    example = MujocoSwitchExample(None, None)
+    args = None if _RUNS["solver"] is None else SimpleNamespace(solver="ipc")
+    example = MujocoSwitchExample(None, args)
     for _ in range(num_frames):
         example.step()
         example.test_post_step()
@@ -1838,7 +1919,7 @@ def _advance_grazing_route(solver, state, output, winding, target, dt, graphs):
 def test_dynamic_route_signed_arc_inventory(test, device):
     """Conserve material through repeated negative-wrap activation and deactivation."""
     dt = 1.0 / 1200.0
-    for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
+    for solver_type in tendon_solvers(device):
         for winding in (-1, 1):
             for capture in (False, True) if wp.get_device(device).is_cuda else (False,):
                 with test.subTest(solver=solver_type.__name__, winding=winding, capture=capture):
@@ -1883,7 +1964,7 @@ def test_dynamic_route_signed_arc_inventory(test, device):
 def test_dynamic_route_deactivation_signed_arc(test, device):
     """Preserve material when a previously positive wrap turns negative before merging."""
     dt = 1.0 / 1200.0
-    for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
+    for solver_type in tendon_solvers(device):
         for winding in (-1, 1):
             with test.subTest(solver=solver_type.__name__, winding=winding):
                 model, _ = _build_grazing_route(device, winding)
@@ -2455,7 +2536,7 @@ def test_dynamic_route_accepts_short_spans_and_small_radii(test, device):
                 )
                 builder.color()
                 model = builder.finalize(device=device)
-                for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
+                for solver_type in tendon_solvers(device):
                     with test.subTest(radius=radius, half_span=half_span, winding=winding, solver=solver_type.__name__):
                         solver = solver_type(model, iterations=1)
                         state, output = model.state(), model.state()
@@ -2709,7 +2790,7 @@ def test_dynamic_route_activation_tolerance_preserves_boundary_state(test, devic
         for orientation in (-1, 1):
             # Initialization has no inactive history: contact within the full
             # radius must start engaged, even inside the hysteresis band.
-            for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
+            for solver_type in tendon_solvers(device):
                 initial_model, initial_candidate = _build_grazing_route(device, orientation)
                 initial_pose = initial_model.body_q.numpy()
                 initial_pose[initial_candidate, 0] = (radius - 0.5 * activation_gap) * orientation
@@ -2837,7 +2918,7 @@ def test_mujoco_switch_optional_middle_capstan_activates(test, device):
         test.assertGreaterEqual(example._transition_count, 2)
         test.assertEqual(example._activation_mismatch_count, 0)
 
-        if wp.get_device(device).is_cuda and not wp.config.verify_cuda:
+        if wp.get_device(device).is_cuda and not wp.config.verify_cuda and example.graph is not None:
             with wp.ScopedTimer("switch frame", cuda_filter=wp.TIMING_GRAPH, print=False) as timer:
                 example.step()
             test.assertEqual(len(timer.timing_results), 1, "The example should replay one simulation graph per frame")
@@ -2902,9 +2983,34 @@ def test_frictional_pinhole_mu_controls_slip_and_locking(test, device):
         test.assertGreater(
             left_mid, 0.08, f"Mid-mu light side should still rise through partial slip: dz={left_mid:.5f}"
         )
-        test.assertGreater(
-            right_low, right_mid + 0.10, f"Mid mu should slip less than zero mu: {right_low:.5f} vs {right_mid:.5f}"
-        )
+        if _RUNS["solver"] is None:
+            test.assertGreater(
+                right_low,
+                right_mid + 0.10,
+                f"Mid mu should slip less than zero mu: {right_low:.5f} vs {right_mid:.5f}",
+            )
+        else:
+            # SolverIPC: the drop at mu = 0.1 against an independent reference of this scene as the SolverIPC variant
+            # builds it (the boxes, 1.728 kg of box and the links' 1 kg and 3 kg at their centres, on free joints): the
+            # boxes' rigid motion in the cable's plane (x, z and the turn about y) under gravity and the cable's spans
+            # (4e-7 m/N, 0.1 N s/m, materials their initial lengths), the cable sliding through the pinhole at every
+            # step until Euler and Eytelwein's bound |T_2 - T_1| <= tanh(mu theta / 2) (T_1 + T_2) holds over its bend
+            # theta, integrated by symplectic Euler at steps of 1e-6, 2e-6 and 4e-6 s, which agree to 1e-4 m: the
+            # heavy box drops 1.159 m in the 80 frames. SolverIPC drops it 1.163 m, SolverXPBD 1.051 m.
+            test.assertAlmostEqual(
+                right_mid / 1.159, 1.0, delta=0.01, msg=f"Mid-mu drop {right_mid:.5f} m, the reference's 1.159 m"
+            )
+            # The frictionless cable slips more, compared at 56 frames (0.93 s), before the light box reaches the
+            # pinhole: from about 1.05 s it meets the pinhole's sphere, and the frictionless run's last frames are
+            # chaotic (at 80 frames the reference, which has no contact, has dropped 1.104 m, SolverIPC 1.245 m, under
+            # AL-IPC contact 0.726 m). At 56 frames the reference has dropped 1.143 m without friction and 0.607 m with.
+            _, _, right_low_early = _pinhole_friction_metrics(mu=0.0, num_frames=56)
+            _, _, right_mid_early = _pinhole_friction_metrics(mu=0.1, num_frames=56)
+            test.assertGreater(
+                right_low_early,
+                right_mid_early + 0.10,
+                f"Mid mu should slip less than zero mu: {right_low_early:.5f} vs {right_mid_early:.5f} at 56 frames",
+            )
         test.assertGreater(
             right_mid, right_high + 0.05, f"High mu should lock more than mid mu: {right_mid:.5f} vs {right_high:.5f}"
         )
@@ -2915,7 +3021,7 @@ def test_slack_pinhole_does_not_redistribute(test, device):
     """Pinholes should transfer only taut excess, not proportionally repartition slack."""
     with wp.ScopedDevice(device):
         model = build_slack_pinhole_route()
-        solver = newton.solvers.SolverXPBD(model, iterations=4, joint_linear_relaxation=0.8)
+        solver = _make_solver(model, iterations=4, joint_linear_relaxation=0.8)
         state_0 = model.state()
         state_1 = model.state()
         control = model.control()
@@ -3178,7 +3284,7 @@ def test_simple_cable_gravity_balances_mass_load(test, device):
     """A single cable segment should report the physical stretch tension under gravity."""
     with wp.ScopedDevice(device):
         model, body_idx, mass, compliance, initial_z = build_simple_cable_gravity()
-        solver = newton.solvers.SolverXPBD(model, iterations=16, joint_linear_relaxation=1.0)
+        solver = _make_solver(model, iterations=16, joint_linear_relaxation=1.0)
         state_0 = model.state()
         state_1 = model.state()
         control = model.control()
@@ -3196,7 +3302,7 @@ def test_simple_cable_gravity_balances_mass_load(test, device):
 
         tensions, _att_l, _att_r = _capstan_span_tensions(solver)
         tension = float(tensions[0])
-        lambda_tension = float(-solver.tendon_segment_lambda.numpy()[0] / dt)
+        lambda_tension = float(_span_tension(solver, dt)[0])
         load = mass * 9.81
         expected_z = initial_z - load * compliance
         z = float(body_q[body_idx][2])
@@ -3340,7 +3446,7 @@ def test_frictionless_pinhole_equalizes_damped_tension(test, device):
                     builder.add_tendon(route)
 
                     model = builder.finalize()
-                    solver = newton.solvers.SolverXPBD(
+                    solver = _make_solver(
                         model,
                         iterations=1,
                         joint_linear_relaxation=1.0,
@@ -3355,7 +3461,7 @@ def test_frictionless_pinhole_equalizes_damped_tension(test, device):
 
                     solver.step(state_0, state_1, model.control(), None, dt)
 
-                    tension = -solver.tendon_segment_lambda.numpy() / dt
+                    tension = _span_tension(solver, dt)
                     expected_tension = initial_tension + 0.5 * damping * length_rate
                     test.assertAlmostEqual(
                         float(tension[0]),
@@ -3364,7 +3470,8 @@ def test_frictionless_pinhole_equalizes_damped_tension(test, device):
                         msg=f"Frictionless spans should balance damped tension: {tension}",
                     )
                     test.assertAlmostEqual(float(tension[0]), expected_tension, delta=1.0e-5)
-                    test.assertLess(int(solver.tendon_cone_sweep_count.numpy()[0]), 32)
+                    if isinstance(solver, newton.solvers.SolverXPBD):  # its material sweeps
+                        test.assertLess(int(solver.tendon_cone_sweep_count.numpy()[0]), 32)
 
 
 def test_tendon_damping_does_not_generate_compression(test, device):
@@ -3395,7 +3502,7 @@ def test_tendon_damping_does_not_generate_compression(test, device):
         builder.add_tendon(route)
 
         model = builder.finalize()
-        solver = newton.solvers.SolverXPBD(
+        solver = _make_solver(
             model,
             iterations=1,
             joint_linear_relaxation=1.0,
@@ -3408,7 +3515,7 @@ def test_tendon_damping_does_not_generate_compression(test, device):
 
         solver.step(state_0, state_1, model.control(), None, dt)
 
-        tension = -float(solver.tendon_segment_lambda.numpy()[0]) / dt
+        tension = float(_span_tension(solver, dt)[0])
         test.assertAlmostEqual(tension, 0.0, delta=1.0e-6)
 
 
@@ -4166,7 +4273,7 @@ def test_frictionless_zero_span_equalizes_global_tension(test, device):
     with wp.ScopedDevice(device):
         model, initial_rest, compliance = build_frictionless_zero_span_route()
         # this test checks tight equalization (rtol 1e-4), so request a tight cone tolerance
-        solver = newton.solvers.SolverXPBD(model, iterations=12, joint_linear_relaxation=1.0, tendon_settle_tol=1.0e-6)
+        solver = _make_solver(model, iterations=12, joint_linear_relaxation=1.0, tendon_settle_tol=1.0e-6)
         state_0 = model.state()
         state_1 = model.state()
         control = model.control()
@@ -4219,7 +4326,7 @@ def test_finite_friction_zero_span_respects_global_capstan_cone(test, device):
             points=points,
             rest_lengths=initial_rest,
         )
-        solver = newton.solvers.SolverXPBD(model, iterations=12, joint_linear_relaxation=1.0)
+        solver = _make_solver(model, iterations=12, joint_linear_relaxation=1.0)
         state_0 = model.state()
         state_1 = model.state()
         control = model.control()
@@ -4267,7 +4374,7 @@ def test_stiff_pinhole_capstan_matches_euler_eytelwein(test, device):
     with wp.ScopedDevice(device):
         mu, fmax, substeps, fps = 0.1, 10.0, 16, 12
         model, slider = build_stiff_pinhole_capstan(n_pinholes=9, mu=mu, compliance=2.0e-8)
-        solver = newton.solvers.SolverXPBD(model, iterations=32, joint_linear_relaxation=1.0)
+        solver = _make_solver(model, iterations=32, joint_linear_relaxation=1.0)
         state_0, state_1 = model.state(), model.state()
         control = model.control()
         collision_pipeline = newton.CollisionPipeline(model)
@@ -4694,6 +4801,37 @@ add_test(
     devices,
     test_xpbd_spin_reaction_bounds_accumulated_impulse,
 )
+
+# SolverIPC: the tests of the tendons' physics, whose runs build SolverXPBD in a helper, with SolverIPC there
+for _name, _fn in (
+    ("pinhole_slip_atwood", test_pinhole_slip_atwood),
+    ("frictional_pinhole_mu_controls_slip_and_locking", test_frictional_pinhole_mu_controls_slip_and_locking),
+    ("slack_pinhole_does_not_redistribute", test_slack_pinhole_does_not_redistribute),
+    ("dynamic_pulley_uses_angular_jacobian", test_dynamic_pulley_uses_angular_jacobian),
+    ("dynamic_capstan_mu_controls_pulley_rotation", test_dynamic_capstan_mu_controls_pulley_rotation),
+    ("kinematic_capstan_mu_controls_slip_and_locking", test_kinematic_capstan_mu_controls_slip_and_locking),
+    ("kinematic_capstan_hysteresis_matches_capstan_band", test_kinematic_capstan_hysteresis_matches_capstan_band),
+    ("simple_cable_gravity_balances_mass_load", test_simple_cable_gravity_balances_mass_load),
+    ("frictionless_zero_span_equalizes_global_tension", test_frictionless_zero_span_equalizes_global_tension),
+    (
+        "finite_friction_zero_span_respects_global_capstan_cone",
+        test_finite_friction_zero_span_respects_global_capstan_cone,
+    ),
+    ("stiff_pinhole_capstan_matches_euler_eytelwein", test_stiff_pinhole_capstan_matches_euler_eytelwein),
+    ("mujoco_switch_optional_middle_capstan_activates", test_mujoco_switch_optional_middle_capstan_activates),
+    ("mujoco_switch_preserves_active_route_segments", test_mujoco_switch_preserves_active_route_segments),
+):
+    add_test(TestTendonCapstan, f"{_name}_ipc", cuda_devices, _with_ipc(_fn))
+
+# SolverIPC: the cases whose expectation is another solver's, expected to fail in newton/tests/ipc/expected_failures.py
+for _name, _fn in (
+    ("frictionless_pinhole_equalizes_damped_tension", test_frictionless_pinhole_equalizes_damped_tension),
+    ("tendon_damping_does_not_generate_compression", test_tendon_damping_does_not_generate_compression),
+    ("pulley_inertia_limit_locks_cable_travel", test_pulley_inertia_limit_locks_cable_travel),
+):
+    add_test(TestTendonCapstan, f"{_name}_ipc", cuda_devices, _with_ipc(_fn))
+
+mark_expected_failures(__name__)
 
 
 if __name__ == "__main__":

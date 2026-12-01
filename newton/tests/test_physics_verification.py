@@ -34,6 +34,7 @@ import warp as wp
 import newton
 from newton._src.solvers.kamino.config import ConstraintStabilizationConfig, PADMMSolverConfig
 from newton._src.solvers.mujoco.equality import _add_equality_constraint
+from newton.tests.ipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, add_function_test, get_test_devices, requires
 
 
@@ -1575,11 +1576,15 @@ for device in devices:
             False,
         ),
         "steel": (_steel, True),
+        "ipc": (
+            requires("uipc_warp")(newton.solvers.SolverIPC),
+            False,
+        ),
     }
     for solver_name, (solver_fn, uses_gen_coords) in solvers.items():
         if device.is_cuda and solver_name == "mujoco_cpu":
             continue
-        if not device.is_cuda and solver_name in ("mujoco_warp", "xpbd"):
+        if not device.is_cuda and solver_name in ("mujoco_warp", "xpbd", "ipc"):
             continue
 
         add_function_test(
@@ -1647,11 +1652,12 @@ for device in devices:
             False,
         ),
         "steel": (_steel, True),
+        "ipc": (requires("uipc_warp")(newton.solvers.SolverIPC), False),
     }
     for solver_name, (solver_fn, uses_gen_coords) in articulation_solvers.items():
         if device.is_cuda and solver_name == "mujoco_cpu":
             continue
-        if not device.is_cuda and solver_name in ("mujoco_warp", "xpbd"):
+        if not device.is_cuda and solver_name in ("mujoco_warp", "xpbd", "ipc"):
             continue
 
         add_function_test(
@@ -1661,7 +1667,7 @@ for device in devices:
             devices=[device],
             solver_fn=solver_fn,
             uses_generalized_coords=uses_gen_coords,
-            sim_dt=3e-4 if solver_name in ("xpbd", "semi_implicit") else 1e-3,
+            sim_dt=3e-4 if solver_name in ("xpbd", "semi_implicit", "ipc") else 1e-3,
             sphere_radius=0.1 if solver_name == "semi_implicit" else 0.01,
         )
 
@@ -1676,7 +1682,7 @@ for device in devices:
             devices=[device],
             solver_fn=solver_fn,
             uses_generalized_coords=uses_gen_coords,
-            sim_dt=3e-4 if solver_name in ("xpbd", "semi_implicit") else 1e-3,
+            sim_dt=3e-4 if solver_name in ("xpbd", "semi_implicit", "ipc") else 1e-3,
             sphere_radius=0.1 if solver_name == "semi_implicit" else 0.01,
         )
 
@@ -1820,6 +1826,9 @@ for device in devices:
             devices=[device],
             solver_fn=solver_fn,
         )
+
+# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+mark_expected_failures(__name__)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

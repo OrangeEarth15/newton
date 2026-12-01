@@ -25,6 +25,7 @@ import warp as wp
 import newton
 from newton._src.geometry.types import GeoType
 from newton._src.utils import is_graph_capture_allocation_enabled
+from newton.tests.ipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, requires
 
 _cuda_available = wp.is_cuda_available()
@@ -1137,6 +1138,115 @@ class TestTrianglePreconditioning(unittest.TestCase):
         )
         s0, _ = _SimLoop(model, cp, solver, s0, s1, ctrl, substeps=4).run(100)
         self.assertFalse(np.any(np.isnan(s0.joint_q.numpy())), "Capsule on large mesh: NaN in joint_q")
+
+
+@unittest.skipUnless(_cuda_available, "SolverIPC runs on CUDA devices only")
+@requires("uipc_warp")
+class TestTerrainSimulationIPC(unittest.TestCase):
+    """The simulations above with SolverIPC, which triangulates the shapes and finds its own contacts.
+
+    IPC keeps every surface apart, so beyond running without NaN the shape must rest above the terrain. The starts of
+    ``test_sim_shape_stuck_behind_mesh_no_nan`` and ``test_sphere_below_heightfield_no_nan`` put the shape into the
+    terrain, a start SolverIPC refuses (docs/solvers/ipc.rst > "The start"), so they have no SolverIPC variant.
+    """
+
+    def _run(self, terrain, shape_type, shape_pos, shape_scale, frames=100, substeps=5, dt=0.005, vz=0.0):
+        builder = newton.ModelBuilder()
+        builder.default_shape_cfg.mu = 0.5
+        builder.default_shape_cfg.margin = 0.0
+        builder.default_shape_cfg.gap = 0.0
+        if isinstance(terrain, newton.Heightfield):
+            builder.add_shape_heightfield(heightfield=terrain)
+        else:
+            builder.add_shape_mesh(body=-1, mesh=terrain, xform=wp.transform_identity())
+        body = builder.add_body(xform=wp.transform(wp.vec3(*shape_pos), wp.quat_identity()))
+        if shape_type == GeoType.SPHERE:
+            builder.add_shape_sphere(body, radius=shape_scale[0])
+        elif shape_type == GeoType.BOX:
+            builder.add_shape_box(body, hx=shape_scale[0], hy=shape_scale[1], hz=shape_scale[2])
+        else:
+            builder.add_shape_capsule(body, radius=shape_scale[0], half_height=shape_scale[1])
+        model = builder.finalize()
+        solver = newton.solvers.SolverIPC(model)
+        s0, s1, ctrl = model.state(), model.state(), model.control()
+        newton.eval_fk(model, s0.joint_q, s0.joint_qd, s0)
+        if vz:
+            s0.body_qd.assign([wp.spatial_vector(0.0, 0.0, vz, 0.0, 0.0, 0.0)])
+        for _ in range(frames * substeps):
+            solver.step(s0, s1, ctrl, None, dt)
+            s0, s1 = s1, s0
+        body_q = s0.body_q.numpy()
+        self.assertTrue(np.all(np.isfinite(body_q)), f"{shape_type.name}: NaN in body_q")
+        self.assertTrue(np.all(np.isfinite(s0.body_qd.numpy())), f"{shape_type.name}: NaN in body_qd")
+        return body_q[body]
+
+    def _assert_rests_on_flat(self, pose, lowest, name, highest=None):
+        """A shape at rest on a flat surface at z=0: its centre is ``lowest`` above the surface, or for a shape that
+        may also stand on its end, between ``lowest`` and ``highest``, plus at most d_hat (1 cm)."""
+        self.assertGreater(pose[2], lowest - 1.0e-6, f"{name} sank into the ground: z={pose[2]:.5f}")
+        top = lowest if highest is None else highest
+        self.assertLess(pose[2], top + 0.0101, f"{name} does not rest on the ground: z={pose[2]:.5f}")
+
+    def test_sim_sphere_on_box_mesh(self):
+        pose = self._run(_make_box_ground_mesh(z=0.0), GeoType.SPHERE, (0.0, 0.0, 0.5), (0.1,))
+        self._assert_rests_on_flat(pose, 0.1, "sphere")
+
+    def test_sim_box_on_box_mesh(self):
+        pose = self._run(_make_box_ground_mesh(z=0.0), GeoType.BOX, (0.0, 0.0, 0.5), (0.1, 0.1, 0.1))
+        self._assert_rests_on_flat(pose, 0.1, "box")
+
+    def test_sim_capsule_on_box_mesh(self):
+        pose = self._run(_make_box_ground_mesh(z=0.0), GeoType.CAPSULE, (0.0, 0.0, 0.5), (0.05, 0.15))
+        # dropped upright, the capsule may stay on its end or lie down on its side
+        self._assert_rests_on_flat(pose, 0.05, "capsule", highest=0.2)
+
+    def test_sim_sphere_high_velocity_on_box_mesh(self):
+        pose = self._run(
+            _make_box_ground_mesh(z=0.0), GeoType.SPHERE, (0.0, 0.0, 1.0), (0.1,), frames=50, substeps=10, vz=-10.0
+        )
+        self.assertGreater(pose[2], 0.1 - 1.0e-6, f"fast sphere passed into the ground: z={pose[2]:.5f}")
+
+    def test_sim_valley_sphere(self):
+        pose = self._run(
+            _make_valley_mesh(width=2.0, depth=0.5, length=2.0), GeoType.SPHERE, (0.0, 0.0, 0.15), (0.1,), frames=200
+        )
+        # resting at the bottom of the V, whose slopes rise 0.5 over 1.0: the centre is 0.1 / cos(26.6 deg) up
+        self.assertGreater(pose[2], 0.1 / np.cos(np.arctan(0.5)) - 1.0e-6)
+        self.assertLess(abs(pose[0]), 0.02)
+
+    def test_sim_on_flat_heightfield(self):
+        hfield = newton.Heightfield(
+            data=np.zeros((20, 20), dtype=np.float32), nrow=20, ncol=20, hx=5.0, hy=5.0, min_z=0.0, max_z=0.5
+        )
+        pose = self._run(hfield, GeoType.SPHERE, (0.0, 0.0, 0.5), (0.1,))
+        self._assert_rests_on_flat(pose, 0.1, "sphere")
+        pose = self._run(hfield, GeoType.BOX, (0.0, 0.0, 0.5), (0.1, 0.1, 0.1))
+        self._assert_rests_on_flat(pose, 0.1, "box")
+
+    def test_sim_on_rough_heightfield(self):
+        rng = np.random.default_rng(123)
+        elevation = rng.uniform(0.0, 1.0, (20, 20)).astype(np.float32)
+        hfield = newton.Heightfield(data=elevation, nrow=20, ncol=20, hx=5.0, hy=5.0, min_z=0.0, max_z=0.5)
+        for shape_type, scale in ((GeoType.SPHERE, (0.1,)), (GeoType.CAPSULE, (0.05, 0.15))):
+            with self.subTest(shape_type=shape_type.name):
+                pose = self._run(hfield, shape_type, (0.0, 0.0, 1.0), scale, frames=200)
+                self.assertGreater(pose[2], 0.0, f"{shape_type.name} fell through the rough heightfield")
+        pose = self._run(hfield, GeoType.SPHERE, (0.0, 0.0, 1.0), (0.1,), frames=50, substeps=10, vz=-10.0)
+        self.assertGreater(pose[2], 0.0, "fast sphere fell through the rough heightfield")
+
+    def test_sim_on_large_mesh(self):
+        mesh = _make_large_ground_mesh(size=500.0)
+        for shape_type, scale, lowest, highest in (
+            (GeoType.SPHERE, (0.1,), 0.1, None),
+            (GeoType.BOX, (0.1, 0.1, 0.1), 0.1, None),
+            (GeoType.CAPSULE, (0.1, 0.2), 0.1, 0.3),
+        ):
+            with self.subTest(shape_type=shape_type.name):
+                pose = self._run(mesh, shape_type, (0.0, 0.0, 0.5), scale, substeps=4)
+                self._assert_rests_on_flat(pose, lowest, shape_type.name, highest)
+
+
+mark_expected_failures(__name__)
 
 
 if __name__ == "__main__":

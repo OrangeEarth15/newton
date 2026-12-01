@@ -7,6 +7,7 @@ import numpy as np
 import warp as wp
 
 import newton
+from newton.tests.ipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, add_function_test, get_test_devices, requires
 
 
@@ -387,10 +388,13 @@ solvers = {
     "xpbd": lambda model: newton.solvers.SolverXPBD(model, angular_damping=0.0),
     "semi_implicit": lambda model: newton.solvers.SolverSemiImplicit(model, angular_damping=0.0),
     "kamino": newton.solvers.SolverKamino,
+    "ipc": requires("uipc_warp")(newton.solvers.SolverIPC),
 }
 for device in devices:
     for solver_name, solver_fn in solvers.items():
         if device.is_cuda and solver_name == "mujoco_cpu":
+            continue
+        if device.is_cpu and solver_name == "ipc":
             continue
         # add_function_test(TestControlForce, f"test_floating_body_linear_{solver_name}", test_floating_body, devices=[device], solver_fn=solver_fn, test_angular=False)
         add_function_test(
@@ -411,6 +415,8 @@ for device in devices:
 
     for solver_name, solver_fn in {**solvers, "vbd": newton.solvers.SolverVBD}.items():
         if device.is_cuda and solver_name == "mujoco_cpu":
+            continue
+        if solver_name == "ipc" and device.is_cpu:
             continue
         add_function_test(
             TestControlForce,
@@ -460,6 +466,9 @@ for device in devices:
         test_featherstone_free_descendant_joint_f_does_not_require_prefk,
         devices=[device],
     )
+
+# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+mark_expected_failures(__name__)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

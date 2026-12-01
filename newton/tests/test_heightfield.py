@@ -13,6 +13,7 @@ import newton
 from newton import Heightfield
 from newton._src.utils import is_graph_capture_allocation_enabled
 from newton.solvers import SolverMuJoCo
+from newton.tests.ipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, assert_np_equal, requires
 
 _cuda_available = wp.is_cuda_available()
@@ -1153,6 +1154,37 @@ class TestHeightfield(unittest.TestCase):
         # Auto-derived range: min_z == max_z == 0.5 -> flat field at its value.
         z_auto = rest_z(Heightfield(data=data, nrow=9, ncol=9, hx=4.0, hy=4.0))
         self.assertAlmostEqual(z_auto, 0.6, delta=0.02)
+
+    @unittest.skipUnless(_cuda_available, "SolverIPC runs on CUDA devices only")
+    @requires("uipc_warp")
+    def test_heightfield_uniform_data_normalization_contract_ipc(self):
+        """The normalization contract of the test above with SolverIPC, which finds its own contacts."""
+
+        def rest_z(hfield):
+            builder = newton.ModelBuilder()
+            builder.add_shape_heightfield(heightfield=hfield)
+            sphere_body = builder.add_body(xform=wp.transform((0.0, 0.0, 1.0), wp.quat_identity()), mass=1.0)
+            builder.add_shape_sphere(body=sphere_body, radius=0.1)
+            builder.gravity = wp.vec3(0.0, 0.0, -9.81)
+
+            model = builder.finalize()
+            solver = newton.solvers.SolverIPC(model)
+            state_0, state_1 = model.state(), model.state()
+            dt = 0.002
+            for _ in range(int(2.0 / dt)):
+                solver.step(state_0, state_1, None, None, dt)
+                state_0, state_1 = state_1, state_0
+            return float(state_0.body_q.numpy()[sphere_body, 2])
+
+        data = np.full((9, 9), 0.5, dtype=np.float32)
+        z_explicit = rest_z(Heightfield(data=data, nrow=9, ncol=9, hx=4.0, hy=4.0, min_z=0.0, max_z=0.8))
+        self.assertAlmostEqual(z_explicit, 0.1, delta=0.02)
+        z_auto = rest_z(Heightfield(data=data, nrow=9, ncol=9, hx=4.0, hy=4.0))
+        self.assertAlmostEqual(z_auto, 0.6, delta=0.02)
+
+
+# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+mark_expected_failures(__name__)
 
 
 if __name__ == "__main__":

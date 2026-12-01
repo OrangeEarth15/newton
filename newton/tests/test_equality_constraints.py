@@ -159,6 +159,30 @@ class TestEqualityConstraints(unittest.TestCase):
             native_values = np.abs(getattr(native_data, field)[:nefc])
             np.testing.assert_allclose(values.max(), native_values.max(), rtol=1e-3, err_msg=field)
 
+    @requires("uipc_warp")
+    def test_multiple_constraints_ipc(self):
+        """The asset of ``test_multiple_constraints`` with SolverIPC. Its check compares SolverMuJoCo's constraint
+        rows with native MuJoCo's, which SolverIPC has none of. SolverIPC holds the asset's CONNECT and WELD rows
+        (``test_equality_connect_constraint_with_sim_step`` and ``newton/tests/ipc/test_ipc_equality.py`` check
+        that), and refuses its JOINT row, a quartic polynomial of joint3 in joint4, naming it: its joint terms hold
+        linear mimic relations only."""
+        if not wp.get_device().is_cuda:
+            self.skipTest("SolverIPC runs on CUDA devices only")
+        builder = newton.ModelBuilder()
+        builder.add_mjcf(
+            os.path.join(os.path.dirname(__file__), "assets", "constraints.xml"),
+            ignore_names=["floor", "ground"],
+            up_axis="Z",
+            skip_equality_constraints=False,
+            convert_mjc_equality_constraints=False,
+        )
+        model = builder.finalize()
+        joint_row = model.mujoco.equality_constraint_label.index("joint")
+        with self.assertRaisesRegex(
+            NotImplementedError, rf"1 enabled equality rows that SolverIPC does not hold \(rows \[{joint_row}\]\)"
+        ):
+            newton.solvers.SolverIPC(model)
+
     def test_target_and_objtype_defaults(self):
         # Pure equality rows default to MjcEqualityTargetKind.NONE / target -1 and carry the
         # objtype implied by their EqType (BODY for connect/weld, JOINT for joint).
@@ -631,6 +655,16 @@ class TestEqualityConstraints(unittest.TestCase):
     @requires(*MUJOCO_MODULES)
     def test_collapse_fixed_joints_keeps_a_satisfied_weld_satisfied(self):
         """Verify a satisfied weld stays satisfied when collapse_fixed_joints merges either of its bodies."""
+        self._check_collapsed_weld(newton.solvers.SolverMuJoCo)
+
+    @requires("uipc_warp")
+    def test_collapse_fixed_joints_keeps_a_satisfied_weld_satisfied_ipc(self):
+        """The same with SolverIPC, which holds the weld by a fixed joint of its own."""
+        if not wp.get_device().is_cuda:
+            self.skipTest("SolverIPC runs on CUDA devices only")
+        self._check_collapsed_weld(newton.solvers.SolverIPC)
+
+    def _check_collapsed_weld(self, make_solver):
 
         def weld_error(body1_pose, body2_pose, anchor, relpose):
             # MuJoCo's weld: body1 * relpose.p == body2 * anchor and body1.q * relpose.q == body2.q
@@ -705,7 +739,7 @@ class TestEqualityConstraints(unittest.TestCase):
                 self.assertLess(angle, 1.0e-5)
 
                 model = builder.finalize()
-                solver = newton.solvers.SolverMuJoCo(model)
+                solver = make_solver(model)
                 state_0, state_1, control = model.state(), model.state(), model.control()
                 start = state_0.body_q.numpy().copy()
                 for _ in range(50):

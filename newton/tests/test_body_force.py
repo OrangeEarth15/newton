@@ -216,10 +216,13 @@ solvers = {
     "xpbd": lambda model: newton.solvers.SolverXPBD(model, angular_damping=0.0),
     "semi_implicit": lambda model: newton.solvers.SolverSemiImplicit(model, angular_damping=0.0),
     "steel": _steel,
+    "ipc": requires("uipc_warp")(newton.solvers.SolverIPC),
 }
 for device in devices:
     for solver_name, solver_fn in solvers.items():
         if device.is_cuda and solver_name == "mujoco_cpu":
+            continue
+        if device.is_cpu and solver_name == "ipc":
             continue
         add_function_test(
             TestBodyForce,
@@ -515,6 +518,7 @@ com_solvers = {
         True,
     ),
     "steel": (_steel, 1e-3, True),
+    "ipc": (requires("uipc_warp")(newton.solvers.SolverIPC), 1e-3, True),
 }
 
 # Test configurations for non-zero CoM tests
@@ -534,6 +538,8 @@ force_directions = [
 for device in devices:
     for solver_name, (solver_fn, _tolerance, supports_torque_com) in com_solvers.items():
         if device.is_cuda and solver_name == "mujoco_cpu":
+            continue
+        if device.is_cpu and solver_name == "ipc":
             continue
 
         for use_control in (False, True):
@@ -558,7 +564,9 @@ for device in devices:
 
 # Steel supports FREE joints only at articulation roots.
 for device in devices:
-    for solver_name in ("xpbd", "featherstone"):
+    for solver_name in ("xpbd", "featherstone", "ipc"):
+        if device.is_cpu and solver_name == "ipc":
+            continue
         add_function_test(
             TestBodyForce,
             f"test_descendant_free_joint_f_world_force_under_rotated_parent_{solver_name}",

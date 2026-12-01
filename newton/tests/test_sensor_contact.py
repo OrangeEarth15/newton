@@ -14,6 +14,7 @@ from newton._src.solvers.kamino._src.geometry import ContactAggregation
 from newton._src.utils import is_graph_capture_allocation_enabled
 from newton.sensors import SensorContact
 from newton.solvers import SolverKamino, SolverMuJoCo, SolverSteel
+from newton.tests.ipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, assert_np_equal, requires
 from newton.tests.utils import basics
 
@@ -1037,6 +1038,110 @@ class TestSensorContactSteel(unittest.TestCase):
         self.assertAlmostEqual(total[1, 2], mass_b * g, delta=mass_b * g * 0.01)
 
 
+@requires("uipc_warp")
+@unittest.skipUnless(wp.is_cuda_available(), "SolverIPC runs on CUDA devices only")
+class TestSensorContactIPC(unittest.TestCase):
+    """End-to-end contact-sensor tests using SolverIPC's own contacts and its ``CONTACT_F`` observable.
+
+    The scenes are those of :class:`TestSensorContactMuJoCo`. SolverIPC's contact rows are its contact terms, several
+    per pair of shapes; the sensor sums them per body (docs/solvers/ipc.rst > "Contact output").
+    """
+
+    def _settle(self, model, sensors, steps=480, avg_steps=10, sim_dt=1.0 / 240.0):
+        """Step 2 s and return each sensor's total and friction force averaged over the last ``avg_steps`` steps."""
+        solver = newton.solvers.SolverIPC(model)
+        pipeline = newton.CollisionPipeline(model, rigid_contact_max=solver.get_max_contact_count(), soft_contact_max=0)
+        contacts = pipeline.contacts()  # the step writes its own contacts here; the pipeline never collides
+        observables = solver.observables(contacts=contacts, kinds=sensors[0].solver_observable_kinds)
+        state_in, state_out, control = model.state(), model.state(), model.control()
+        totals = [np.zeros((sensor.total_force.shape[0], 3)) for sensor in sensors]
+        frictions = [np.zeros((sensor.total_force.shape[0], 3)) for sensor in sensors]
+        for i in range(steps):
+            solver.step(state_in, state_out, control, contacts, sim_dt, observables=observables)
+            state_in, state_out = state_out, state_in
+            if i >= steps - avg_steps:
+                for k, sensor in enumerate(sensors):
+                    sensor.update(state_in, contacts, observables=observables)
+                    totals[k] += sensor.total_force.numpy() / avg_steps
+                    frictions[k] += sensor.total_force_friction.numpy() / avg_steps
+        return totals, frictions
+
+    def test_stacking_scenario(self):
+        """Report the weight of a box and of a box stacked on it, and the contact positions."""
+        builder = newton.ModelBuilder()
+        builder.default_shape_cfg.density = 1000.0
+        builder.add_shape_box(body=-1, hx=1.0, hy=1.0, hz=0.25, label="base")
+        body_a = builder.add_body(xform=wp.transform(wp.vec3(0, 0, 0.8), wp.quat_identity()), label="a")
+        builder.add_shape_box(body_a, hx=0.15, hy=0.15, hz=0.25)
+        body_b = builder.add_body(xform=wp.transform(wp.vec3(0, 0, 1.15), wp.quat_identity()), label="b")
+        builder.add_shape_box(body_b, hx=0.1, hy=0.1, hz=0.05)
+        model = builder.finalize()
+        mass_a, mass_b = 45.0, 4.0  # kg (from density * volume)
+        sensor = SensorContact(
+            model, request_contact_attributes=False, sensing_bodies=["a", "b"], counterpart_shapes="*"
+        )
+        (total,), _ = self._settle(model, [sensor])
+
+        g = 9.81
+        self.assertAlmostEqual(total[0, 2], mass_a * g, delta=mass_a * g * 0.01)
+        self.assertAlmostEqual(total[1, 2], mass_b * g, delta=mass_b * g * 0.01)
+        # a sits centered on the base top (z=0.25), b on a's top (z=0.75), each up to d_hat apart
+        shape_base, shape_a, shape_b = 0, 1, 2
+        row_a = sensor.sensing_indices.index(body_a)
+        row_b = sensor.sensing_indices.index(body_b)
+        positions = sensor.position_matrix.numpy()
+        np.testing.assert_allclose(
+            positions[row_a, sensor.counterpart_indices[row_a].index(shape_base)], [0.0, 0.0, 0.25], atol=0.05
+        )
+        np.testing.assert_allclose(
+            positions[row_a, sensor.counterpart_indices[row_a].index(shape_b)], [0.0, 0.0, 0.75], atol=0.05
+        )
+        np.testing.assert_allclose(
+            positions[row_b, sensor.counterpart_indices[row_b].index(shape_a)], [0.0, 0.0, 0.75], atol=0.05
+        )
+        np.testing.assert_array_equal(positions[row_b, sensor.counterpart_indices[row_b].index(shape_base)], 0.0)
+
+    def test_stacking_friction(self):
+        """Report the weight and near-zero friction of a box at rest on a flat surface."""
+        builder = newton.ModelBuilder()
+        builder.default_shape_cfg.density = 100.0
+        builder.add_shape_box(body=-1, hx=1.0, hy=1.0, hz=0.25, label="base")
+        body_a = builder.add_body(xform=wp.transform(wp.vec3(0, 0, 0.8), wp.quat_identity()), label="a")
+        builder.add_shape_box(body_a, hx=0.15, hy=0.15, hz=0.25)
+        model = builder.finalize()
+        mass_a = 4.5
+        sensor = SensorContact(model, request_contact_attributes=False, sensing_bodies=["a"])
+        (total,), (friction,) = self._settle(model, [sensor])
+
+        g = 9.81
+        self.assertAlmostEqual(total[0, 2], mass_a * g, delta=mass_a * g * 0.02)
+        np.testing.assert_allclose(friction[0], [0.0, 0.0, 0.0], atol=mass_a * g * 0.02)
+
+    def test_parallel_scenario(self):
+        """Report the weights of three boxes side by side, and their sum on the base."""
+        builder = newton.ModelBuilder()
+        builder.default_shape_cfg.density = 100.0
+        builder.add_shape_box(body=-1, hx=2.0, hy=2.0, hz=0.25, label="base")
+        body_a = builder.add_body(xform=wp.transform(wp.vec3(-0.5, 0, 0.8), wp.quat_identity()), label="a")
+        builder.add_shape_box(body_a, hx=0.15, hy=0.15, hz=0.25)
+        body_b = builder.add_body(xform=wp.transform(wp.vec3(0, 0, 0.6), wp.quat_identity()), label="b")
+        builder.add_shape_box(body_b, hx=0.1, hy=0.1, hz=0.05)
+        body_c = builder.add_body(xform=wp.transform(wp.vec3(0.5, 0, 0.8), wp.quat_identity()), label="c")
+        builder.add_shape_box(body_c, hx=0.1, hy=0.1, hz=0.25)
+        model = builder.finalize()
+        mass_a, mass_b, mass_c = 4.5, 0.4, 2.0  # kg
+        sensor_abc = SensorContact(model, request_contact_attributes=False, sensing_bodies=["a", "b", "c"])
+        sensor_base = SensorContact(model, request_contact_attributes=False, sensing_shapes=["base"])
+        (forces, base_force), _ = self._settle(model, [sensor_abc, sensor_base])
+
+        g = 9.81
+        self.assertAlmostEqual(forces[0, 2], mass_a * g, delta=mass_a * g * 0.01)
+        self.assertAlmostEqual(forces[1, 2], mass_b * g, delta=mass_b * g * 0.01)
+        self.assertAlmostEqual(forces[2, 2], mass_c * g, delta=mass_c * g * 0.01)
+        total_weight = (mass_a + mass_b + mass_c) * g
+        self.assertAlmostEqual(base_force[0, 2], -total_weight, delta=total_weight * 0.01)
+
+
 class TestSensorContactKamino(unittest.TestCase):
     """End-to-end contact-sensor tests using the Kamino solver.
 
@@ -1097,6 +1202,9 @@ class TestSensorContactKamino(unittest.TestCase):
         self.assertGreater(sensor_force[2], 0.0, "Normal contact force on the box should be upward")
         # Equivalence: it must match Kamino's per-body aggregation.
         np.testing.assert_allclose(sensor_force, agg_force, atol=1e-5, rtol=1e-4)
+
+
+mark_expected_failures(__name__)
 
 
 if __name__ == "__main__":

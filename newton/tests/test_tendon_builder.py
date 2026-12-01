@@ -11,6 +11,7 @@ import warp as wp
 
 import newton
 from newton._src.solvers.coupled.model_view import ModelView
+from newton.tests.test_tendon_capstan import tendon_solvers
 
 
 class TestTendonBuilder(unittest.TestCase):
@@ -297,15 +298,16 @@ class TestTendonBuilder(unittest.TestCase):
         )
         builder.color()
         for device in wp.get_devices():
-            with self.subTest(device=device):
-                model = builder.finalize(device=device)
-                solver = newton.solvers.SolverVBD(model, iterations=2)
-                state, output = model.state(), model.state()
-                solver.step(state, output, model.control(), None, 1.0 / 240.0)
-                np.testing.assert_allclose(output.body_q.numpy(), state.body_q.numpy(), atol=1.0e-6)
-                np.testing.assert_allclose(output.particle_q.numpy(), state.particle_q.numpy(), atol=1.0e-6)
-                self.assertEqual(model.tendon_count, 1)
-                self.assertEqual(model.attachment_particle_body_count, 2)
+            for solver_type in tendon_solvers(device)[1:]:
+                with self.subTest(device=device, solver=solver_type.__name__):
+                    model = builder.finalize(device=device)
+                    solver = solver_type(model, iterations=2)
+                    state, output = model.state(), model.state()
+                    solver.step(state, output, model.control(), None, 1.0 / 240.0)
+                    np.testing.assert_allclose(output.body_q.numpy(), state.body_q.numpy(), atol=1.0e-6)
+                    np.testing.assert_allclose(output.particle_q.numpy(), state.particle_q.numpy(), atol=1.0e-6)
+                    self.assertEqual(model.tendon_count, 1)
+                    self.assertEqual(model.attachment_particle_body_count, 2)
 
     def test_collapse_preserves_guides_across_fixed_joint_chain(self):
         """Preserve guide, shape, and site frames through chained collapse and world merging."""
@@ -416,7 +418,7 @@ class TestTendonBuilder(unittest.TestCase):
             builder = newton.ModelBuilder(gravity=(0.0, 0.0, 0.0))
             builder.replicate(source, 3)
             for device in wp.get_devices():
-                for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
+                for solver_type in tendon_solvers(device):
                     with self.subTest(device=device, solver=solver_type.__name__, world_attached=world_attached):
                         model = builder.finalize(device=device)
                         solver = solver_type(model, iterations=2)

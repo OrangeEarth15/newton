@@ -19,6 +19,8 @@ from newton.tests.test_tendon_capstan import (
     _loaded_route_arc_length,
     build_explicit_inactive_dynamic_route,
     build_kinematic_rolling_transport,
+    ipc_solver,
+    tendon_solvers,
 )
 
 
@@ -71,7 +73,7 @@ class TestTendonState(unittest.TestCase):
             builder.color()
             for device in wp.get_devices():
                 model = builder.finalize(device=device)
-                for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
+                for solver_type in tendon_solvers(device):
                     with self.subTest(device=device, solver=solver_type.__name__, world_attached=world_attached):
                         solver = solver_type(model, iterations=2)
                         state, output = model.state(), model.state()
@@ -85,7 +87,11 @@ class TestTendonState(unittest.TestCase):
                             advance = partial(wp.capture_launch, capture.graph)
                         for _ in range(16):
                             advance()
-                        for delta in (solver.tendon_segment_rolling_delta_l, solver.tendon_segment_rolling_delta_r):
+                        # SolverXPBD's and SolverVBD's rolling transfer of the step (SolverIPC has none: its
+                        # spans' lengths run from material point to material point)
+                        deltas = () if solver_type is ipc_solver else (
+                            solver.tendon_segment_rolling_delta_l, solver.tendon_segment_rolling_delta_r)  # fmt: skip
+                        for delta in deltas:
                             np.testing.assert_allclose(
                                 delta.numpy(),
                                 0.0,
@@ -125,6 +131,8 @@ class TestTendonState(unittest.TestCase):
             builder.end_world()
             builder.color()
             for device in wp.get_devices():
+                # not SolverIPC: a tendon whose guides are all of the world has no term there, and its material
+                # stays as made (docs/solvers/ipc.rst, "Newton's tendons")
                 for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
                     with self.subTest(device=device, solver=solver_type.__name__, unused_body=unused_body):
                         model = builder.finalize(device=device)
@@ -207,7 +215,7 @@ class TestTendonState(unittest.TestCase):
             return builder.finalize(device=device)
 
         for device in wp.get_devices():
-            for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
+            for solver_type in tendon_solvers(device):
                 for guide_type in (newton.TendonGuideType.ROLLER, newton.TendonGuideType.PINHOLE):
                     with self.subTest(device=device, solver=solver_type.__name__, guide_type=guide_type):
                         results = []
@@ -258,7 +266,7 @@ class TestTendonState(unittest.TestCase):
         )
         builder.color()
         for device in wp.get_devices():
-            for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
+            for solver_type in tendon_solvers(device):
                 with self.subTest(device=device, solver=solver_type.__name__):
                     model = builder.finalize(device=device)
                     solver = solver_type(model, iterations=2)
@@ -288,7 +296,7 @@ class TestTendonState(unittest.TestCase):
     def test_checkpoint_preserves_activation_hysteresis(self):
         """Restore the accepted activity even where the same pose permits either route."""
         for device in wp.get_devices():
-            for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
+            for solver_type in tendon_solvers(device):
                 with self.subTest(device=device, solver=solver_type.__name__), wp.ScopedDevice(device):
                     model, guide = build_explicit_inactive_dynamic_route(device)
                     model.body_color_groups = [wp.array([i], dtype=int) for i in range(model.body_count)]
@@ -331,7 +339,7 @@ class TestTendonState(unittest.TestCase):
             self.skipTest("CUDA graph capture requires a CUDA device")
         for device in devices:
             for world_attached in (False, True):
-                for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
+                for solver_type in tendon_solvers(device):
                     with self.subTest(device=device, solver=solver_type.__name__, world_attached=world_attached):
                         builder = newton.ModelBuilder(gravity=(0.0, 0.0, 0.0))
                         anchor = -1 if world_attached else builder.add_body(mass=0.0)
@@ -370,7 +378,7 @@ class TestTendonState(unittest.TestCase):
     def test_damped_dynamic_body_replay(self):
         """Replay body motion and damped material transfer from one saved trajectory."""
         for device in wp.get_devices():
-            for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
+            for solver_type in tendon_solvers(device):
                 with self.subTest(device=device, solver=solver_type.__name__):
                     builder = newton.ModelBuilder(gravity=(0.0, 0.0, 0.0))
                     anchor = builder.add_body(xform=wp.transform(p=(-1.0, 0.0, 0.0)), mass=0.0)
@@ -420,7 +428,7 @@ class TestTendonState(unittest.TestCase):
     def test_property_updates(self):
         """Refresh reset rest lengths without discarding history for compliance-only updates."""
         for device in wp.get_devices():
-            for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
+            for solver_type in tendon_solvers(device):
                 with self.subTest(device=device, solver=solver_type.__name__):
                     builder = newton.ModelBuilder(gravity=(0.0, 0.0, 0.0))
                     a = builder.add_body(mass=0.0)
@@ -461,7 +469,7 @@ class TestTendonState(unittest.TestCase):
     def test_checkpoint_replay(self):
         """Replay a saved moving, frictional route after advancing another trajectory."""
         for device in wp.get_devices():
-            for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
+            for solver_type in tendon_solvers(device):
                 with self.subTest(device=device, solver=solver_type.__name__), wp.ScopedDevice(device):
                     # Preload both spans so prescribed spin changes material
                     # history through sticking, rather than free unloaded slip.

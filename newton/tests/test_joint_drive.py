@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import unittest
+from itertools import product
 
 import warp as wp
 
 import newton
 from newton import ModelFlags
 from newton.solvers import SolverMuJoCo
+from newton.tests.ipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, requires
 
 
@@ -28,6 +30,7 @@ class TestJointDrive(unittest.TestCase):
         joint_qds,
         masses,
         inertias,
+        implicit=False,
     ) -> float:
         pos_target = pos_targets[world_id]
         vel_target = vel_targets[world_id]
@@ -52,10 +55,26 @@ class TestJointDrive(unittest.TestCase):
 
         F += M * g
 
+        if implicit:
+            # implicit Euler, which takes the drive at the end of the step, at q + dt qdNew and qdNew:
+            # M (qdNew - qd) / dt = ke (pos_target - q - dt qdNew) + kd (vel_target - qdNew) + M g
+            return (M * qd / dt + ke * pos_err + kd * vel_target + M * g) / (M / dt + ke * dt + kd)
+
         qdNew = qd + F * dt / M
         return qdNew
 
-    def run_test_joint_drive_no_limits(self, is_prismatic: bool, world_up_axis: int, joint_motion_axis: int):
+    @staticmethod
+    def _delta(expected, implicit):
+        """The tolerance of a velocity after one step: 1e-4, and with SolverIPC 5e-3 of it. SolverIPC turns its
+        near-rigid affine body along a straight line in its 12 coordinates and back onto the rotations, which adds a
+        term of order (omega dt)^3 to a step (test_drives_are_implicit_euler in newton/tests/ipc/test_ipc_joints.py):
+        the revolute joints here turn by 0.34 rad and 0.56 rad in a step, and end it 1.9e-4 and 2.2e-3 of their
+        velocity short of implicit Euler's."""
+        return max(1.0e-4, 5.0e-3 * abs(expected)) if implicit else 1.0e-4
+
+    def run_test_joint_drive_no_limits(
+        self, is_prismatic: bool, world_up_axis: int, joint_motion_axis: int, solver_name: str = "mujoco"
+    ):
         g = 0.0
         if is_prismatic and world_up_axis == joint_motion_axis:
             g = 5.0
@@ -151,9 +170,23 @@ class TestJointDrive(unittest.TestCase):
         contacts = collision_pipeline.contacts()
         collision_pipeline.collide(state_in, contacts)
         newton.eval_fk(model, model.joint_q, model.joint_qd, state_in)
-        solver = SolverMuJoCo(
-            model, iterations=1, ls_iterations=1, disable_contacts=True, use_mujoco_cpu=False, integrator="euler"
-        )
+        implicit = solver_name == "ipc"
+        if implicit:
+            # converged to the solve's round-off, so that the velocity is the step's own (the defaults end the Newton
+            # loop on an update below 0.1 rad/s per step, as "Tolerances" in docs/solvers/ipc.rst describes)
+            solver = newton.solvers.SolverIPC(
+                model,
+                newton.solvers.SolverIPC.Config(
+                    newton_velocity_tolerance=1e-6,
+                    newton_transrate_tolerance=1e-6,
+                    pcg_tolerance=1e-12,
+                    newton_semi_implicit=False,
+                ),
+            )
+        else:
+            solver = SolverMuJoCo(
+                model, iterations=1, ls_iterations=1, disable_contacts=True, use_mujoco_cpu=False, integrator="euler"
+            )
 
         # Compute the expected velocity outcome after a single sim step.
         vNew = [0.0] * nb_worlds
@@ -172,12 +205,13 @@ class TestJointDrive(unittest.TestCase):
                 joint_qds=joint_start_velocities,
                 masses=body_masses,
                 inertias=body_inertias,
+                implicit=implicit,
             )
 
         # Perform 1 sim step.
         solver.step(state_in=state_in, state_out=state_out, contacts=contacts, control=control, dt=dt)
         for i in range(0, nb_worlds):
-            self.assertAlmostEqual(vNew[i], state_out.joint_qd.numpy()[i], delta=0.0001)
+            self.assertAlmostEqual(vNew[i], state_out.joint_qd.numpy()[i], delta=self._delta(vNew[i], implicit))
         state_in, state_out = state_out, state_in
 
         #########################
@@ -211,13 +245,14 @@ class TestJointDrive(unittest.TestCase):
                 joint_qds=joint_start_velocities,
                 masses=body_masses,
                 inertias=body_inertias,
+                implicit=implicit,
             )
 
         # Run a sim step with the new values of ke and kd
         solver.notify_model_changed(ModelFlags.JOINT_DOF_PROPERTIES)
         solver.step(state_in=state_in, state_out=state_out, contacts=contacts, control=control, dt=dt)
         for i in range(0, nb_worlds):
-            self.assertAlmostEqual(vNew[i], state_out.joint_qd.numpy()[i], delta=0.0001)
+            self.assertAlmostEqual(vNew[i], state_out.joint_qd.numpy()[i], delta=self._delta(vNew[i], implicit))
         state_in, state_out = state_out, state_in
 
         ################################
@@ -251,13 +286,14 @@ class TestJointDrive(unittest.TestCase):
                 joint_qds=joint_start_velocities,
                 masses=body_masses,
                 inertias=body_inertias,
+                implicit=implicit,
             )
 
         # Run a sim step with the new drive type
         solver.notify_model_changed(ModelFlags.JOINT_DOF_PROPERTIES)
         solver.step(state_in=state_in, state_out=state_out, contacts=contacts, control=control, dt=dt)
         for i in range(0, nb_worlds):
-            self.assertAlmostEqual(vNew[i], state_out.joint_qd.numpy()[i], delta=0.0001)
+            self.assertAlmostEqual(vNew[i], state_out.joint_qd.numpy()[i], delta=self._delta(vNew[i], implicit))
         state_in, state_out = state_out, state_in
 
         ################################
@@ -289,13 +325,14 @@ class TestJointDrive(unittest.TestCase):
                 joint_qds=joint_start_velocities,
                 masses=body_masses,
                 inertias=body_inertias,
+                implicit=implicit,
             )
 
         # Run a sim step with the new drive type
         solver.notify_model_changed(ModelFlags.JOINT_DOF_PROPERTIES)
         solver.step(state_in=state_in, state_out=state_out, contacts=contacts, control=control, dt=dt)
         for i in range(0, nb_worlds):
-            self.assertAlmostEqual(vNew[i], state_out.joint_qd.numpy()[i], delta=0.0001)
+            self.assertAlmostEqual(vNew[i], state_out.joint_qd.numpy()[i], delta=self._delta(vNew[i], implicit))
 
     def test_joint_drive_prismatic_upX_motionX(self):
         self.run_test_joint_drive_no_limits(True, 0, 0)
@@ -350,6 +387,34 @@ class TestJointDrive(unittest.TestCase):
 
     def test_joint_drive_revolute_upZ_motionZ(self):
         self.run_test_joint_drive_no_limits(False, 2, 2)
+
+
+@requires("uipc_warp")
+@unittest.skipUnless(wp.is_cuda_available(), "SolverIPC runs on CUDA devices only")
+class TestJointDriveIPC(unittest.TestCase):
+    """The drive checks of :class:`TestJointDrive` with SolverIPC.
+
+    SolverIPC's drive is exact for implicit Euler (docs/solvers/ipc.rst > "Joints"), so the expected velocity is that
+    of implicit Euler, not MuJoCo's explicit force. The joints start 100 m and 100 rad from their zero, so the checks
+    also cover a prismatic joint far from the origin and a revolute joint's angle many turns away.
+    """
+
+    compute_expected_velocity_outcome = TestJointDrive.compute_expected_velocity_outcome
+    run_test_joint_drive_no_limits = TestJointDrive.run_test_joint_drive_no_limits
+    _delta = staticmethod(TestJointDrive._delta)
+
+    def test_joint_drive_prismatic(self):
+        for up, motion in product(range(3), range(3)):
+            with self.subTest(up=up, motion=motion):
+                self.run_test_joint_drive_no_limits(True, up, motion, solver_name="ipc")
+
+    def test_joint_drive_revolute(self):
+        for up, motion in product(range(3), range(3)):
+            with self.subTest(up=up, motion=motion):
+                self.run_test_joint_drive_no_limits(False, up, motion, solver_name="ipc")
+
+
+mark_expected_failures(__name__)
 
 
 if __name__ == "__main__":

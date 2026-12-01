@@ -12,7 +12,13 @@ import warp as wp
 import newton
 from newton._src.utils import is_graph_capture_allocation_enabled
 from newton.selection import ArticulationView
-from newton.tests.unittest_utils import MUJOCO_MODULES, add_function_test, get_test_devices, requires
+from newton.tests.unittest_utils import (
+    MUJOCO_MODULES,
+    add_function_test,
+    get_cuda_test_devices,
+    get_test_devices,
+    requires,
+)
 
 
 @requires("git", *MUJOCO_MODULES, "pxr.Usd")
@@ -311,6 +317,136 @@ add_function_test(
     test_reset_functionality,
     devices=devices,
     cone_type="pyramidal",
+    check_output=False,
+)
+
+
+@requires("git", "pxr.Usd", "uipc_warp")
+class TestAnymalResetIPC(unittest.TestCase):
+    """Reset ANYmal D under SolverIPC and verify post-reset state matches the initial rollout."""
+
+
+def _quat_close(test: unittest.TestCase, got: np.ndarray, expected: np.ndarray, atol: float, msg: str) -> None:
+    """Compare arrays of (x, y, z, w) quaternions up to sign."""
+    signs = np.where(np.sum(got * expected, axis=-1, keepdims=True) < 0.0, -1.0, 1.0)
+    np.testing.assert_allclose(got * signs, expected, rtol=0.0, atol=atol, err_msg=msg)
+
+
+def test_reset_functionality_ipc(test: TestAnymalResetIPC, device):
+    with wp.ScopedDevice(device):
+        builder = newton.ModelBuilder(up_axis=newton.Axis.Z)
+        builder.default_joint_cfg = newton.ModelBuilder.JointDofConfig(
+            armature=0.06,
+            limit_ke=1.0e2,
+            limit_kd=1.0e0,
+        )
+        builder.default_shape_cfg.ke = 5.0e4
+        builder.default_shape_cfg.kd = 5.0e2
+        builder.default_shape_cfg.kf = 1.0e3
+        builder.default_shape_cfg.mu = 0.75
+        builder.default_shape_cfg.gap = 0.0
+
+        asset_path = newton.utils.download_asset("anybotics_anymal_d")
+        stage_path = str(asset_path / "usd" / "anymal_d.usda")
+        builder.add_usd(
+            stage_path,
+            enable_self_collisions=False,
+            collapse_fixed_joints=False,
+        )
+        builder.add_ground_plane()
+
+        fps = 50
+        sim_substeps = 4
+        sim_dt = 1.0 / fps / sim_substeps
+
+        builder.joint_q[:3] = [0.0, 0.0, 0.92]
+        builder.joint_q[3:7] = [0.0, 0.0, 0.7071, 0.7071]
+        builder.joint_q[7:] = [0.0, -0.4, 0.8, 0.0, -0.4, 0.8, 0.0, 0.4, -0.8, 0.0, 0.4, -0.8]
+        for i in range(len(builder.joint_target_ke)):
+            builder.joint_target_ke[i] = 0
+            builder.joint_target_kd[i] = 0
+
+        model = builder.finalize(device=device)
+        solver = newton.solvers.SolverIPC(model)
+        observables = solver.observables(kinds={solver.ObservableKind.STATUS})
+
+        state_0 = model.state()
+        state_1 = model.state()
+        control = model.control()
+        newton.eval_fk(model, state_0.joint_q, state_0.joint_qd, state_0)
+
+        def simulate_frame():
+            nonlocal state_0, state_1
+            for _ in range(sim_substeps):
+                state_0.clear_forces()
+                solver.step(state_0, state_1, control, None, sim_dt, observables=observables)
+                solver.check_status(observables)
+                state_0, state_1 = state_1, state_0
+
+        simulate_frame()
+        initial_body_q = state_0.body_q.numpy().copy()
+        initial_body_qd = state_0.body_qd.numpy().copy()
+        initial_joint_q = state_0.joint_q.numpy().copy()
+        initial_joint_qd = state_0.joint_qd.numpy().copy()
+
+        num_steps = 50
+        for _ in range(num_steps):
+            simulate_frame()
+
+        dropped_z = float(state_0.body_q.numpy()[0, 2])
+        test.assertLess(
+            dropped_z,
+            float(initial_body_q[0, 2]) - 0.1,
+            f"ANYmal base did not drop before reset (z={dropped_z:.3f} vs initial {initial_body_q[0, 2]:.3f})",
+        )
+
+        solver.reset(state_0)
+        newton.eval_fk(model, state_0.joint_q, state_0.joint_qd, state_0)
+        simulate_frame()
+
+        after_body_q = state_0.body_q.numpy()
+        after_body_qd = state_0.body_qd.numpy()
+        after_joint_q = state_0.joint_q.numpy()
+        after_joint_qd = state_0.joint_qd.numpy()
+
+        np.testing.assert_allclose(
+            after_body_q[:, :3], initial_body_q[:, :3], rtol=0.0, atol=1e-3, err_msg="body positions differ after reset"
+        )
+        _quat_close(
+            test, after_body_q[:, 3:7], initial_body_q[:, 3:7], atol=1e-3, msg="body rotations differ after reset"
+        )
+        np.testing.assert_allclose(
+            after_body_qd, initial_body_qd, rtol=0.0, atol=1e-3, err_msg="body velocities differ after reset"
+        )
+        np.testing.assert_allclose(
+            after_joint_q[:3], initial_joint_q[:3], rtol=0.0, atol=1e-3, err_msg="root joint pos differs after reset"
+        )
+        _quat_close(
+            test,
+            after_joint_q[3:7][None, :],
+            initial_joint_q[3:7][None, :],
+            atol=1e-3,
+            msg="root quat differs after reset",
+        )
+        np.testing.assert_allclose(
+            after_joint_q[7:], initial_joint_q[7:], rtol=0.0, atol=1e-3, err_msg="joint positions differ after reset"
+        )
+        np.testing.assert_allclose(
+            after_joint_qd, initial_joint_qd, rtol=0.0, atol=1e-3, err_msg="joint velocities differ after reset"
+        )
+
+        for _ in range(num_steps):
+            simulate_frame()
+
+        test.assertTrue(np.all(np.isfinite(state_0.body_q.numpy())), "non-finite body_q after post-reset rollout")
+        test.assertTrue(np.all(np.isfinite(state_0.body_qd.numpy())), "non-finite body_qd after post-reset rollout")
+
+
+add_function_test(
+    TestAnymalResetIPC,
+    "test_reset_functionality_ipc",
+    test_reset_functionality_ipc,
+    devices=get_cuda_test_devices(),
     check_output=False,
 )
 

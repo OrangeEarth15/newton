@@ -778,6 +778,15 @@ class TestImportUrdfBasic(unittest.TestCase):
         self.assertEqual(builder.body_mass[root_body], 0.0)
 
     def test_floating_massless_fixed_root_urdf_opt_in_is_dynamic(self):
+        self._check_massless_fixed_root_drops(lambda model: newton.solvers.SolverXPBD(model, iterations=2))
+
+    @requires("uipc_warp")
+    def test_floating_massless_fixed_root_urdf_opt_in_is_dynamic_ipc(self):
+        if not wp.get_device().is_cuda:
+            self.skipTest("SolverIPC runs on CUDA devices only")
+        self._check_massless_fixed_root_drops(newton.solvers.SolverIPC)
+
+    def _check_massless_fixed_root_drops(self, make_solver):
         dt = 1.0 / 60.0
         step_count = 5
         expected_drop = 0.5 * 9.81 * (step_count * dt) ** 2
@@ -802,7 +811,7 @@ class TestImportUrdfBasic(unittest.TestCase):
                 root_body = int(model.joint_child.numpy()[0])
                 start_z = float(state_0.body_q.numpy()[root_body][2])
 
-                solver = newton.solvers.SolverXPBD(model, iterations=2)
+                solver = make_solver(model)
                 for _ in range(step_count):
                     state_0.clear_forces()
                     solver.step(state_0, state_1, control, contacts, dt)
