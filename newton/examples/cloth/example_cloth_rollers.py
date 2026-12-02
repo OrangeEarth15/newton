@@ -222,6 +222,12 @@ class Example:
         # Local coords: local_x = world_x - cloth_offset_x, local_y = world_z - cloth_offset_z
         self_contact_radius = 0.40
         attach_offset = self.cloth_thickness + self_contact_radius
+        # SolverIPC's contact distance [cm] of the cloth and the rollers (contact_d_hat): its seam rests on roller 2 just
+        # outside it, in place of SolverVBD's self-contact radius, so that the cloth winding onto roller 2 passes over the
+        # seam rather than into its path
+        self.ipc_d_hat = 0.02
+        if self.solver_type == "ipc":
+            attach_offset = 1.2 * self.ipc_d_hat
         target_world_x = self.cyl2_center[0] - self.cyl2_radius - attach_offset
         target_world_z = self.cyl2_center[1]
 
@@ -341,7 +347,8 @@ class Example:
         # This avoids penetration by placing cloth on the surface facing the spiral
         # Offset = cloth thickness + self_contact_radius to allow air gap
         positions = self.model.particle_q.numpy()
-        attach_offset = self_contact_radius * 1.2
+        if self.solver_type != "ipc":
+            attach_offset = self_contact_radius * 1.2
         left_x = self.cyl2_center[0] - self.cyl2_radius - attach_offset
         for idx in self.fixed_point_indices:
             positions[idx][0] = left_x
@@ -388,12 +395,11 @@ class Example:
         if self.solver_type == "ipc":
             # SolverIPC's self contact of the cloth and the rollers, whose kinematic particles move toward the poses the
             # rotation writes inside the step, so that friction carries the cloth. The scene is modeled in centimetres
-            # (viz_scale = 0.01, roller surface speeds 62-95 cm/s): use cm-scale contact_friction_epsilon=0.5 and raise
-            # contact_d_hat to 0.02 cm (just below the 0.0208 cm inner winding gap) so wrapping layers stay clear of
-            # the pinned outer seam's per-substep sweep without triggering a start-gap warning.
+            # (viz_scale = 0.01, roller surface speeds 62-95 cm/s): use cm-scale contact_friction_epsilon=0.5 and
+            # contact_d_hat (ipc_d_hat, 0.02 cm, just below the 0.0208 cm gap at which the spiral starts from roller 1).
             self.solver = newton.solvers.SolverIPC(
                 self.model,
-                newton.solvers.SolverIPC.Config(contact_d_hat=0.02, contact_friction_epsilon=0.5),
+                newton.solvers.SolverIPC.Config(contact_d_hat=self.ipc_d_hat, contact_friction_epsilon=0.5),
             )
         else:
             self.solver = newton.solvers.SolverVBD(
