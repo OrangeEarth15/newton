@@ -566,9 +566,9 @@ class Example:
             f"Cloth centroid hasn't moved enough: shift={actual_shift:.1f} < {min_shift:.1f}, COM X={com[0]:.1f}"
         )
 
-        # Ensure bbox hasn't exploded. Roller 1 unwinds the outer spiral layer (~94.9 cm/s) faster than
-        # roller 2 winds it (~62.2 cm/s), releasing ~109 cm of unstretched zero-g slack over 3.33 s that
-        # naturally arches into bbox ~160-170 cm (mesh stretch stays < 0.3% with zero roller penetration).
+        # Ensure bbox hasn't exploded. Where roller 1 carries the spiral, its outer layer unwinds (up to ~94.9 cm/s)
+        # faster than roller 2 winds the cloth (~62.2 cm/s), and in zero gravity the slack arches between the rollers
+        # (SolverIPC: bbox about 160 cm after 200 frames).
         bbox_size = np.linalg.norm(np.max(cloth_q, axis=0) - np.min(cloth_q, axis=0))
         assert bbox_size < 200.0, f"Bbox exploded: size={bbox_size:.2f}"
 

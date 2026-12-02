@@ -282,12 +282,15 @@ def _contact_elements(
                 mu_s[p, shapes] = mu_s[shapes, p] = 0.5 * (model.soft_contact_mu + ms)
         # particles are spheres to each other where Newton's particle solvers collide them, while the model has a
         # particle grid (finalize makes one for particles of positive radius; None switches particle contact off);
-        # finite elements always collide with themselves and with each other
+        # finite elements always collide with themselves and with each other. Two free particles take particle_mu, as
+        # Newton's particle solvers do; a pair with a vertex of cloth or tetrahedra takes soft_contact_mu, the friction
+        # of SolverVBD's and SolverStyle3D's self-contact of meshes
         spheres = n_particles > 1 and model.particle_grid is not None
         enabled[p_free, p_free] = enabled[p_free, p_surf] = enabled[p_surf, p_free] = spheres
         enabled[p_surf, p_surf] = True
-        mu[p_free : p_surf + 1, p_free : p_surf + 1] = model.particle_mu
-        mu_s[p_free : p_surf + 1, p_free : p_surf + 1] = model.particle_mu
+        mu[p_free, p_free] = mu_s[p_free, p_free] = model.particle_mu
+        mu[p_free, p_surf] = mu[p_surf, p_free] = mu[p_surf, p_surf] = model.soft_contact_mu
+        mu_s[p_free, p_surf] = mu_s[p_surf, p_free] = mu_s[p_surf, p_surf] = model.soft_contact_mu
         if proxy_particle.any():
             # a proxy particle meets the shapes a particle of its kind meets but those a proxy does not, and the
             # entry's own particles as a particle of its kind does; no other proxy
@@ -298,8 +301,8 @@ def _contact_elements(
                     mu_s[q, shapes] = mu_s[shapes, q] = 0.5 * (model.soft_contact_mu + ms)
                 for other in (p_free, p_surf):
                     enabled[q, other] = enabled[other, q] = enabled[p, other]
-                    mu[q, other] = mu[other, q] = model.particle_mu
-                    mu_s[q, other] = mu_s[other, q] = model.particle_mu
+                    mu[q, other] = mu[other, q] = mu[p, other]
+                    mu_s[q, other] = mu_s[other, q] = mu_s[p, other]
         if aiming:
             # the kinematic particles that move toward their aims: what a vertex of cloth meets, but what moves only as
             # the caller prescribes, or not at all
@@ -311,8 +314,8 @@ def _contact_elements(
             others = [p_free, p_surf] + ([q_free, q_surf] if proxy_particle.any() else [])
             for other in others:
                 enabled[k_surf, other] = enabled[other, k_surf] = enabled[p_surf, other]
-                mu[k_surf, other] = mu[other, k_surf] = model.particle_mu
-                mu_s[k_surf, other] = mu_s[other, k_surf] = model.particle_mu
+                mu[k_surf, other] = mu[other, k_surf] = model.soft_contact_mu
+                mu_s[k_surf, other] = mu_s[other, k_surf] = model.soft_contact_mu
         if attached_to:
             # an attached particle: an element for each element it would have and set of bodies it is attached to,
             # which collides as that element does but with those bodies' shapes (a particle that collides with nothing

@@ -1193,9 +1193,12 @@ laid out as a contact surface at all; its volume still counts in its body's
 
 The friction coefficient of a pair is the arithmetic mean of the two shapes'
 :attr:`~newton.Model.shape_material_mu`, of :attr:`~newton.Model.soft_contact_mu`
-and the shape's for a particle and a shape, and
-:attr:`~newton.Model.particle_mu` for two particles, as in Newton's
-semi-implicit, Featherstone and XPBD solvers. Friction is libuipc's lagged
+and the shape's for a particle and a shape, as in Newton's semi-implicit,
+Featherstone and XPBD solvers, :attr:`~newton.Model.particle_mu` for two free
+particles, as in those solvers' particle contact, and
+:attr:`~newton.Model.soft_contact_mu` for a pair with a vertex of cloth or
+tetrahedra, as in the self-contact of :class:`~newton.solvers.SolverVBD` and
+:class:`~newton.solvers.SolverStyle3D`. Friction is libuipc's lagged
 friction: the normal force and the contact basis of a pair are taken at the
 step's start, and the friction force is smoothed below the sliding speed
 ``contact_friction_epsilon``. Below that speed the friction force is viscous: it grows from

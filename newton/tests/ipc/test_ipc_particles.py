@@ -66,6 +66,70 @@ def test_particle_friction_is_particle_mu(test, device):
             test.assertLess(rho.max() - rho.min(), 1.0e-3)  # on the big particle all along
 
 
+def test_mesh_friction_is_soft_contact_mu(test, device):
+    """Take soft_contact_mu, as SolverVBD's self-contact does, not particle_mu, as the friction of cloth on cloth.
+
+    A cloth square of 10 cm starts 1.5 mm above a fixed cloth sheet (outside d_hat, 1 mm) under gravity tilted by
+    atan(0.3) from the sheet's normal. With soft_contact_mu = 0.1 and particle_mu = 0.5 it slides at
+    g (sin a - 0.1 cos a), 1.88 m/s^2, to 5% on average over the second differences of 0.45 s of steps after it lands;
+    under particle_mu it would hold. With the coefficients swapped it holds, creeping less than 3 mm in 0.6 s (friction
+    0.5 loaded to 0.6 of its limit creeps below 3.7 mm/s at the default contact_friction_epsilon).
+    """
+    alpha, dt, steps = np.arctan(0.3), 0.01, 60
+
+    def slide(soft_contact_mu, particle_mu):
+        builder = newton.ModelBuilder()
+        builder.add_cloth_grid(
+            pos=wp.vec3(-1.0, -0.5, 0.0),
+            rot=wp.quat_identity(),
+            vel=wp.vec3(0.0),
+            dim_x=4,
+            dim_y=2,
+            cell_x=0.5,
+            cell_y=0.5,
+            mass=0.0,
+            tri_ke=1.0e4,
+            tri_ka=1.0e4,
+            tri_kd=0.0,
+        )
+        first = len(builder.particle_q)
+        builder.add_cloth_grid(
+            pos=wp.vec3(-0.6, -0.05, 1.5e-3 + 1.0e-3),
+            rot=wp.quat_identity(),
+            vel=wp.vec3(0.0),
+            dim_x=1,
+            dim_y=1,
+            cell_x=0.1,
+            cell_y=0.1,
+            mass=0.01,
+            tri_ke=1.0e4,
+            tri_ka=1.0e4,
+            tri_kd=0.0,
+        )
+        model = builder.finalize(device=device)
+        model.set_gravity((_G * np.sin(alpha), 0.0, -_G * np.cos(alpha)))
+        model.soft_contact_mu = soft_contact_mu
+        model.particle_mu = particle_mu
+        solver = newton.solvers.SolverIPC(
+            model, newton.solvers.SolverIPC.Config(contact_d_hat=1.0e-3, newton_velocity_tolerance=1.0e-5)
+        )
+        s0, s1 = model.state(), model.state()
+        x = []
+        for _ in range(steps):
+            solver.step(s0, s1, None, None, dt)
+            s0, s1 = s1, s0
+            x.append(s0.particle_q.numpy()[first:, 0].mean())
+        return np.array(x)
+
+    x = slide(0.1, 0.5)
+    k = np.arange(15, steps - 1)  # landed by then (a fall of 1.5 mm takes 18 ms)
+    accel = (x[k + 1] - 2.0 * x[k] + x[k - 1]) / dt**2
+    law = _G * (np.sin(alpha) - 0.1 * np.cos(alpha))
+    test.assertLess(abs(accel.mean() / law - 1.0), 0.05)
+    held = slide(0.5, 0.1)
+    test.assertLess(held[-1] - held[0], 3.0e-3)
+
+
 def test_inactive_particle_with_mass_stays_put(test, device):
     """Keep a particle with mass that is not ACTIVE where state_in puts it, as a kinematic particle.
 
@@ -334,6 +398,7 @@ class TestSolverIPCParticles(unittest.TestCase):
 
 for name, func in (
     ("test_particle_friction_is_particle_mu", test_particle_friction_is_particle_mu),
+    ("test_mesh_friction_is_soft_contact_mu", test_mesh_friction_is_soft_contact_mu),
     ("test_inactive_particle_with_mass_stays_put", test_inactive_particle_with_mass_stays_put),
     ("test_kinematic_particle_preserves_velocity", test_kinematic_particle_preserves_velocity),
     ("test_mesh_thickness_radius_and_per_part", test_mesh_thickness_radius_and_per_part),

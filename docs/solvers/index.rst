@@ -231,7 +231,8 @@ formulation.
 - ``mu``: :class:`~newton.solvers.SolverSteel` (arithmetic mean of the two
   shapes, scaled by ``contact_friction_scale``), :class:`~newton.solvers.SolverIPC`
   (arithmetic mean of the two shapes; ``Model.soft_contact_mu`` stands for a
-  particle and ``Model.particle_mu`` holds between particles), :class:`~newton.solvers.SolverFeatherstone`,
+  particle, ``Model.particle_mu`` holds between free particles and
+  ``Model.soft_contact_mu`` between particles of cloth or tetrahedra), :class:`~newton.solvers.SolverFeatherstone`,
   :class:`~newton.solvers.SolverSemiImplicit`,
   :class:`~newton.solvers.SolverXPBD`, :class:`~newton.solvers.SolverMuJoCo`,
   :class:`~newton.solvers.SolverVBD`, :class:`~newton.solvers.SolverKamino`,
