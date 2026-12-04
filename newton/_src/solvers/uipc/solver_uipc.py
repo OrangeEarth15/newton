@@ -1485,7 +1485,9 @@ class SolverUIPC(SolverBase, CouplingInterface):
             ]
             if new:
                 self._unread_warned.update(re.sub(r"-?\d[\d.e+-]*", "#", item) for item in new)
-                warnings.warn(f"SolverUIPC does not read {', '.join(new)}: {why}.", NewtonWarning, stacklevel=stacklevel)
+                warnings.warn(
+                    f"SolverUIPC does not read {', '.join(new)}: {why}.", NewtonWarning, stacklevel=stacklevel
+                )
 
     def _write_forces(self, state_in: State, control: Control) -> None:
         """The external accelerations of free particles and external wrenches of dynamic bodies, on the device."""

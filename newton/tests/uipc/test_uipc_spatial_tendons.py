@@ -463,7 +463,9 @@ def test_refusals(test, device):
     box = '<geom name="g" type="box" size="0.05 0.05 0.05" contype="0" conaffinity="0"/>'
     sphere = '<geom name="g" type="sphere" size="0.05" contype="0" conaffinity="0"/>'
     message = _refusal(test, wrapped(box))
-    test.assertRegex(message, "SolverUIPC: MuJoCo's spatial tendon 0 wraps shape [0-9]+, a BOX; wrap it around a sphere")
+    test.assertRegex(
+        message, "SolverUIPC: MuJoCo's spatial tendon 0 wraps shape [0-9]+, a BOX; wrap it around a sphere"
+    )
     message = _refusal(test, wrapped(sphere, side='sidesite="in"'))
     test.assertRegex(message, "spatial tendon 0 has its side site [0-9]+ inside the shape [0-9]+ it wraps \\(an inside")
     for path, what in (

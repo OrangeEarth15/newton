@@ -613,7 +613,11 @@ def test_joint_limits_hold(test, device):
             )  # fmt: skip
             m = float(model.body_mass.numpy()[0])
             q, _ = _steps(
-                model, newton.solvers.SolverUIPC(model, newton.solvers.SolverUIPC.Config(**_CONVERGED)), state, 300, 0.01
+                model,
+                newton.solvers.SolverUIPC(model, newton.solvers.SolverUIPC.Config(**_CONVERGED)),
+                state,
+                300,
+                0.01,
             )
             test.assertAlmostEqual(float(q[-1, 0]) - lower, -m * g / limit_ke, delta=1e-6)
     for limit_kd in (0.0, 10.0):

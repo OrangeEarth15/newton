@@ -356,7 +356,9 @@ def test_joint_act_is_an_actuators_input(test, device):
                 s0, s1 = s1, s0
             finals[name, actuated] = float(s0.joint_q.numpy()[0])
     test.assertGreater(finals["featherstone", True], 0.1)
-    test.assertAlmostEqual(finals["uipc", True], finals["featherstone", True], delta=0.02 * finals["featherstone", True])
+    test.assertAlmostEqual(
+        finals["uipc", True], finals["featherstone", True], delta=0.02 * finals["featherstone", True]
+    )
     test.assertEqual(finals["featherstone", False], 0.0)
     test.assertAlmostEqual(finals["uipc", False], 0.0, delta=1e-6)
 

@@ -502,7 +502,11 @@ def test_tendon_limit(test, device):
     control = model.control()
     control.joint_f.assign(np.array([1.0, 1.0], np.float32))
     q, _ = _steps(
-        model, newton.solvers.SolverUIPC(model, newton.solvers.SolverUIPC.Config(**_TIGHT_ROTATIONS)), 300, 0.01, control
+        model,
+        newton.solvers.SolverUIPC(model, newton.solvers.SolverUIPC.Config(**_TIGHT_ROTATIONS)),
+        300,
+        0.01,
+        control,
     )
     mass = model.body_mass.numpy().astype(np.float64)
     ke = 1.0 / (0.02**2 * (1.0 / mass[1] + 1.0 / mass[2]) * (1.0 - 0.95))

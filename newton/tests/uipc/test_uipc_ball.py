@@ -26,6 +26,8 @@ import numpy as np
 import warp as wp
 
 import newton
+from newton.tests.test_joint_controllers import test_ball_controller, test_ball_controller_rotated_anchor
+from newton.tests.test_joint_damping import _simulate_ball_joint_damping
 from newton.tests.uipc._fixtures import (
     _TIGHT_ROTATIONS,
     _box_body,
@@ -34,8 +36,6 @@ from newton.tests.uipc._fixtures import (
 )
 from newton.tests.uipc.test_uipc_observables import _momentum_balance
 from newton.tests.uipc.test_uipc_observables import _steps as _observed_steps
-from newton.tests.test_joint_controllers import test_ball_controller, test_ball_controller_rotated_anchor
-from newton.tests.test_joint_damping import _simulate_ball_joint_damping
 from newton.tests.unittest_utils import add_function_test, get_cuda_test_devices, requires
 
 _KIND = newton.solvers.SolverBase.ObservableKind

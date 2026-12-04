@@ -993,13 +993,17 @@ def test_rejects_what_independent_worlds_do_not_take(test, device):
     adaptive = newton.solvers.SolverUIPC(_two_worlds(device, box), newton.solvers.SolverUIPC.Config(contact_kappa=None))
     test.assertTrue(adaptive._independent)
     test.assertEqual(adaptive.contact_stiffness(0.01).shape, (2,))
-    coupled = newton.solvers.SolverUIPC(_two_worlds(device, box), newton.solvers.SolverUIPC.Config(separate_worlds=False))
+    coupled = newton.solvers.SolverUIPC(
+        _two_worlds(device, box), newton.solvers.SolverUIPC.Config(separate_worlds=False)
+    )
     test.assertEqual(coupled.contact_stiffness(0.01).tolist(), [1.0e9, 1.0e9])  # the one solve's kappa in every world
     al = newton.solvers.SolverUIPC(
         _two_worlds(device, box), newton.solvers.SolverUIPC.Config(contact_constitution="al-ipc")
     )
     test.assertTrue(al._independent)
-    mas = newton.solvers.SolverUIPC(_two_worlds(device, soft), newton.solvers.SolverUIPC.Config(pcg_preconditioner="mas"))
+    mas = newton.solvers.SolverUIPC(
+        _two_worlds(device, soft), newton.solvers.SolverUIPC.Config(pcg_preconditioner="mas")
+    )
     test.assertTrue(mas._independent)
     # one world that moves, the other a static shape alone: solved as one world, which takes the options
     builder = newton.ModelBuilder()

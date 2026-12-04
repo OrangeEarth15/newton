@@ -192,7 +192,9 @@ def test_proxy_box_rests_on_cloth(test, device):
             # the proxy's shape does not meet the static support, and meets the cloth
             support, shape = 0, int(model.body_shapes[box][0])
             e = uipc._enabled
-            test.assertFalse(e[uipc._cids[uipc._vertex_shape == shape][0], uipc._cids[uipc._vertex_shape == support][0]])
+            test.assertFalse(
+                e[uipc._cids[uipc._vertex_shape == shape][0], uipc._cids[uipc._vertex_shape == support][0]]
+            )
             test.assertTrue(e[uipc._cids[uipc._vertex_shape == shape][0], uipc._cids[0]])
             checker = SurfaceChecker.from_engine(uipc._engine)
             feedback = coupled.entry_state("xpbd", "input")
@@ -1086,7 +1088,9 @@ def test_proxy_entry_takes_converged_steps(test, device):
             speeds.append([np.linalg.norm(s.body_qd.numpy()[top, :3]) for s in (a, b)])
         return np.array(forces), np.array(ends), np.array(speeds)
 
-    converged, converged_ends, speeds = steps(newton.solvers.SolverUIPC(view, newton.solvers.SolverUIPC.Config(**_TIGHT)))
+    converged, converged_ends, speeds = steps(
+        newton.solvers.SolverUIPC(view, newton.solvers.SolverUIPC.Config(**_TIGHT))
+    )
     peak = np.linalg.norm(converged, axis=1).max()
     weight = 9.81 * float(view.body_mass.numpy()[top])
     test.assertGreater(peak, 3.0 * weight)  # an impact, several times the box's weight

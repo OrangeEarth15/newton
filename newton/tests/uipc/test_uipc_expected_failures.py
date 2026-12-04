@@ -7,12 +7,12 @@ and ``mark_expected_failures`` marks exactly the listed cases of a module, per d
 
 import os
 import re
-import sys
 import types
 import unittest
 from unittest import mock
 
 from newton.tests.uipc import expected_failures as ef
+from newton.tests.unittest_utils import patch_sys_module
 
 _TESTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # newton/tests
 
@@ -43,7 +43,9 @@ class TestSolverUIPCExpectedFailures(unittest.TestCase):
         for config, case, cause in entries:
             with self.subTest(config=config, case=case):
                 module, cls, name = case.split(".", 2)
-                self.assertTrue(module.startswith("test_") and cls.startswith("Test") and "uipc" in (cls + name).lower())
+                self.assertTrue(
+                    module.startswith("test_") and cls.startswith("Test") and "uipc" in (cls + name).lower()
+                )
                 if cause is None:
                     self.assertNotIn(case, ef.expected_failures(config))
                     self.assertTrue(ef.SKIPPED[config][case])
@@ -103,7 +105,7 @@ class TestSolverUIPCExpectedFailures(unittest.TestCase):
             with self.subTest(config=config or "default"):
                 module = _module_with_cases()
                 with (
-                    mock.patch.dict(sys.modules, {module.__name__: module}),
+                    patch_sys_module(module.__name__, module),
                     mock.patch.dict(os.environ, {ef.OPTIONS_VARIABLE: config}),
                     mock.patch.object(ef, "EXPECTED_FAILURES", lists),
                     mock.patch.object(ef, "SKIPPED", skips),
@@ -123,12 +125,14 @@ class TestSolverUIPCExpectedFailures(unittest.TestCase):
         module = _module_with_cases()
         missing = {"default": {"test_fake_solvers.TestFake.test_e_uipc": "start"}}
         with (
-            mock.patch.dict(sys.modules, {module.__name__: module}),
+            patch_sys_module(module.__name__, module),
             mock.patch.dict(os.environ, {ef.OPTIONS_VARIABLE: ""}),
             mock.patch.object(ef, "EXPECTED_FAILURES", missing),
         ):
             with mock.patch("newton.tests.unittest_utils.get_cuda_test_devices", return_value=["cuda:0"]):
-                with self.assertRaisesRegex(LookupError, "test_fake_solvers has no SolverUIPC case TestFake.test_e_uipc"):
+                with self.assertRaisesRegex(
+                    LookupError, "test_fake_solvers has no SolverUIPC case TestFake.test_e_uipc"
+                ):
                     ef.mark_expected_failures(module.__name__)
             with mock.patch("newton.tests.unittest_utils.get_cuda_test_devices", return_value=[]):
                 ef.mark_expected_failures(module.__name__)
@@ -152,7 +156,7 @@ class TestSolverUIPCExpectedFailures(unittest.TestCase):
         module.TestOther = TestOther
         lists = {"default": {"test_fake_inherit.TestUIPC.test_shared": "start"}}
         with (
-            mock.patch.dict(sys.modules, {module.__name__: module}),
+            patch_sys_module(module.__name__, module),
             mock.patch.dict(os.environ, {ef.OPTIONS_VARIABLE: ""}),
             mock.patch.object(ef, "EXPECTED_FAILURES", lists),
             mock.patch.object(ef, "SKIPPED", {}),

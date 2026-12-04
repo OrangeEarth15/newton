@@ -153,7 +153,9 @@ def test_hard_attachment_holds_as_a_ball_joint(test, device):
         builder.add_particle(pos=wp.vec3(0.0, 0.0, 0.9), vel=wp.vec3(0.0, 0.0, 0.0), mass=0.02, radius=0.001)
         builder.add_attachment_particle_body(0, body, body_point=(0.0, 0.0, -0.1), stiffness=float("inf"))
         model = builder.finalize(device=device)
-        solver = newton.solvers.SolverUIPC(model, newton.solvers.SolverUIPC.Config(joint_strength_ratio=gamma, **_TIGHT))
+        solver = newton.solvers.SolverUIPC(
+            model, newton.solvers.SolverUIPC.Config(joint_strength_ratio=gamma, **_TIGHT)
+        )
         s0, s1 = model.state(), model.state()
         for _ in range(20):
             solver.step(s0, s1, None, None, 0.01)

@@ -923,7 +923,9 @@ def test_state_written_between_steps_is_checked(test, device):
     for constitution in ("ipc", "al-ipc"):
         with test.subTest(contact_constitution=constitution):
             model = _pendulum().finalize(device=device)
-            solver = newton.solvers.SolverUIPC(model, newton.solvers.SolverUIPC.Config(contact_constitution=constitution))
+            solver = newton.solvers.SolverUIPC(
+                model, newton.solvers.SolverUIPC.Config(contact_constitution=constitution)
+            )
             s0, s1 = model.state(), model.state()
             newton.eval_fk(model, model.joint_q, model.joint_qd, s0)
             for _ in range(4):
