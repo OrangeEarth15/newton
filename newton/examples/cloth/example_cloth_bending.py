@@ -157,30 +157,59 @@ class Example:
             lambda q, qd: max(abs(qd)) < 0.5,
         )
 
-        # Test that particles haven't drifted too far from initial x,y position
-        # Initial position was (0, 0, 10), so check x,y are within reasonable bounds
-        newton.examples.test_particle_state(
-            self.state_0,
-            "particles stayed near initial x,y position",
-            lambda q, qd: abs(q[0]) < 5.0 and abs(q[1]) < 5.0,
+        initial_positions = self.model.particle_q.numpy()
+        positions = self.state_0.particle_q.numpy()
+        assert np.all(np.isfinite(positions)), "cloth particle positions contain non-finite values"
+
+        # Check horizontal drift of the geometric centroid rather than individual rim vertices: the curved sheet
+        # spans ~2.7 m and tips onto its 4-corner arch without overdamped contact.
+        initial_centroid = initial_positions.mean(axis=0)
+        final_centroid = positions.mean(axis=0)
+        horizontal_drift = float(np.linalg.norm(final_centroid[:2] - initial_centroid[:2]))
+        assert horizontal_drift < 5.0, (
+            f"cloth centroid drifted too far horizontally: {horizontal_drift:.2f} m "
+            f"(from {initial_centroid[:2]} to {final_centroid[:2]})"
         )
 
-        # Test that spring/edge lengths haven't stretched too much from rest length
-        if self.model.spring_count > 0:
-            positions = self.state_0.particle_q.numpy()
-            spring_indices = self.model.spring_indices.numpy().reshape(-1, 2)
-            rest_lengths = self.model.spring_rest_length.numpy()
+        # Test that the cloth reached and rests on the ground without penetrating or collapsing flat
+        z_min = float(positions[:, 2].min())
+        z_max = float(positions[:, 2].max())
+        assert 0.0 <= z_min < 0.25, f"cloth is not resting on the ground: z_min = {z_min:.3f} m"
+        assert z_max - z_min > 1.0, (
+            f"cloth collapsed instead of keeping its curved shape: z_extent = {z_max - z_min:.3f} m"
+        )
 
-            max_stretch_ratio = 0.0
-            for i, (v0, v1) in enumerate(spring_indices):
-                current_length = np.linalg.norm(positions[v0] - positions[v1])
-                stretch_ratio = abs(current_length - rest_lengths[i]) / rest_lengths[i]
-                max_stretch_ratio = max(max_stretch_ratio, stretch_ratio)
+        # Test that mesh edges haven't stretched too much and interior bending angles stay near the curved rest shape
+        edge_indices = self.model.edge_indices.numpy()
+        assert len(edge_indices) > 0, "expected cloth mesh edges"
+        rest_lengths = np.linalg.norm(
+            initial_positions[edge_indices[:, 3]] - initial_positions[edge_indices[:, 2]], axis=1
+        )
+        current_lengths = np.linalg.norm(positions[edge_indices[:, 3]] - positions[edge_indices[:, 2]], axis=1)
+        max_stretch_ratio = float(np.max(np.abs(current_lengths - rest_lengths) / rest_lengths))
+        assert max_stretch_ratio < 0.05, (
+            f"edges stretched too much from rest length: max stretch ratio = {max_stretch_ratio:.2%}"
+        )
 
-            # Allow up to 20% stretch/compression
-            assert max_stretch_ratio < 0.2, (
-                f"edges stretched too much from rest length: max stretch ratio = {max_stretch_ratio:.2%}"
-            )
+        interior = edge_indices[(edge_indices[:, 0] >= 0) & (edge_indices[:, 1] >= 0)]
+        assert len(interior) > 0, "expected interior bending edges"
+
+        def dihedral_angles(pts: np.ndarray) -> np.ndarray:
+            e = pts[interior[:, 3]] - pts[interior[:, 2]]
+            e_hat = e / np.linalg.norm(e, axis=1, keepdims=True)
+            n1 = np.cross(pts[interior[:, 2]] - pts[interior[:, 0]], pts[interior[:, 3]] - pts[interior[:, 0]])
+            n2 = np.cross(pts[interior[:, 3]] - pts[interior[:, 1]], pts[interior[:, 2]] - pts[interior[:, 1]])
+            n1 = n1 / np.linalg.norm(n1, axis=1, keepdims=True)
+            n2 = n2 / np.linalg.norm(n2, axis=1, keepdims=True)
+            cos_a = np.clip(np.sum(n1 * n2, axis=1), -1.0, 1.0)
+            sin_a = np.sum(np.cross(n1, n2) * e_hat, axis=1)
+            return np.arctan2(sin_a, cos_a)
+
+        angle_diff = dihedral_angles(positions) - dihedral_angles(initial_positions)
+        max_angle_diff = float(np.max(np.abs(np.arctan2(np.sin(angle_diff), np.cos(angle_diff)))))
+        assert max_angle_diff < 0.2, (
+            f"bending angles diverged too far from rest curvature: max angle diff = {max_angle_diff:.3f} rad"
+        )
 
 
 if __name__ == "__main__":

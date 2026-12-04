@@ -2334,11 +2334,10 @@ add_uipc_example_test(TestCableExamples, "vbd.example_cable_bend_stiffness")
 add_uipc_example_test(TestCableExamples, "vbd.example_cable_bend_twist_analytic")
 add_uipc_example_test(TestCableExamples, "vbd.example_cable_michell_threshold", {"num-frames": 360})
 add_uipc_example_test(TestCableExamples, "vbd.example_cable_torsion_material_mapping")
-# With contact_damping="material" and StableNH membrane elasticity the curved sheet dropped from 10 m stays near
-# (0, 0) and is still rocking (~0.35 m/s) through frame 500 before settling cleanly (< 0.01 m/s) by frame 540
-# (vs VBD's 400 frames).
+# Matches VBD's 400-frame horizon: without contact_damping="material", the dropped curved sheet tips onto its
+# 4-corner arch and settles (< 0.1 m/s) by frame ~195 (< 0.003 m/s by frame 400).
 add_uipc_example_test(
-    TestClothExamples, "cloth.example_cloth_bending", {"requires": ("pxr.Usd", "uipc_warp"), "num-frames": 540}
+    TestClothExamples, "cloth.example_cloth_bending", {"requires": ("pxr.Usd", "uipc_warp"), "num-frames": 400}
 )
 add_uipc_example_test(
     TestClothExamples,
@@ -2394,7 +2393,13 @@ for example_name, frames in (
 add_contact_example_test(
     name="contacts.example_pyramid",
     devices=cuda_test_devices,
-    test_options={"num-frames": 120, "num-pyramids": 3, "pyramid-size": 5, "solver": "uipc", "requires": ("uipc_warp",)},
+    test_options={
+        "num-frames": 120,
+        "num-pyramids": 3,
+        "pyramid-size": 5,
+        "solver": "uipc",
+        "requires": ("uipc_warp",),
+    },
     use_viewer=True,
     test_suffix="uipc",
     expect_output_regexes=[(_PYRAMID_BUILD_OUTPUT_RE, "stdout")],
