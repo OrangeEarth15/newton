@@ -65,7 +65,7 @@ from newton._src.solvers.coupled.model_view import ModelView
 from newton._src.utils.heightfield import HeightfieldData
 from newton.examples import test_body_state
 from newton.geometry import BroadPhaseAllPairs, BroadPhaseExplicit, NarrowPhase
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import (
     add_function_test,
     configure_sdf_for_collision_shapes,
@@ -629,7 +629,7 @@ def test_collision_pipeline_sap(
     test_collision_pipeline(_test, device, shape_type_a, shape_type_b, test_level_a, test_level_b, "sap", tolerance)
 
 
-def test_collision_pipeline_ipc(
+def test_collision_pipeline_uipc(
     _test,
     device,
     shape_type_a: GeoType,
@@ -638,7 +638,7 @@ def test_collision_pipeline_ipc(
     test_level_b: TestLevel,
     tolerance: float = 3e-3,
 ):
-    # SolverIPC detects its own contacts, so one broad phase suffices
+    # SolverUIPC detects its own contacts, so one broad phase suffices
     test_collision_pipeline(
         _test,
         device,
@@ -648,7 +648,7 @@ def test_collision_pipeline_ipc(
         test_level_b,
         "explicit",
         tolerance,
-        solver_fn=newton.solvers.SolverIPC,
+        solver_fn=newton.solvers.SolverUIPC,
     )
 
 
@@ -691,11 +691,11 @@ for test_config in collision_pipeline_contact_tests:
         test_level_b=test_level_b,
         tolerance=tolerance,
     )
-    # SolverIPC (libuipc-warp)
+    # SolverUIPC (libuipc-warp)
     add_function_test(
         TestCollisionPipeline,
-        f"test_{type_to_str(shape_type_a)}_{type_to_str(shape_type_b)}_ipc",
-        test_collision_pipeline_ipc,
+        f"test_{type_to_str(shape_type_a)}_{type_to_str(shape_type_b)}_uipc",
+        test_collision_pipeline_uipc,
         devices=devices,
         requires=("uipc_warp",),
         shape_type_a=shape_type_a,
@@ -8022,7 +8022,7 @@ add_function_test(
 )
 
 
-# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+# SolverUIPC's cases above that are expected to fail, per configuration of its options: newton/tests/uipc/expected_failures.py
 mark_expected_failures(__name__)
 
 if __name__ == "__main__":

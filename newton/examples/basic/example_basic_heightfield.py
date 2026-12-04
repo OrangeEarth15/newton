@@ -4,7 +4,7 @@
 """Example Basic Heightfield
 
 Demonstrates heightfield terrain with objects dropped onto it.
-Supports XPBD, MuJoCo, Kamino SCC and IPC solvers.
+Supports XPBD, MuJoCo, Kamino SCC and UIPC solvers.
 
 Success criteria:
 - Five spheres start above a wavy heightfield and drop onto its surface.
@@ -17,7 +17,7 @@ Runs:
 - `python -m newton.examples basic_heightfield`
 - `python -m newton.examples basic_heightfield --solver mujoco`
 - `python -m newton.examples basic_heightfield --solver kamino`
-- `python -m newton.examples basic_heightfield --solver ipc`
+- `python -m newton.examples basic_heightfield --solver uipc`
 """
 
 import numpy as np
@@ -91,9 +91,9 @@ class Example:
             solver_config.integrator = "moreau"
             solver_config.scc.max_alternating_iterations = 8
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
-        elif self.solver_type == "ipc":
-            # SolverIPC finds its own contacts and writes them, with their forces, into the Contacts of its step
-            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts and writes them, with their forces, into the Contacts of its step
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.solver = newton.solvers.SolverXPBD(self.model, iterations=10)
         self.collision_pipeline = newton.CollisionPipeline(
@@ -118,8 +118,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         if (wp.get_device().is_cuda or self.solver_type != "kamino") and not wp.config.verify_cuda:
@@ -136,7 +136,7 @@ class Example:
             self.state_0.clear_forces()
             self.viewer.apply_forces(self.state_0)
             last_substep = substep == self.sim_substeps - 1
-            if last_substep and self.solver_type != "ipc":
+            if last_substep and self.solver_type != "uipc":
                 # Preserve contact input poses across odd-substep state copies.
                 wp.copy(self.contact_state.body_q, self.state_0.body_q)
                 wp.copy(self.contact_state.body_qd, self.state_0.body_qd)
@@ -148,8 +148,8 @@ class Example:
                 self.sim_dt,
                 observables=self.solver_observables if last_substep else None,
             )
-            if last_substep and self.solver_type == "ipc":
-                # SolverIPC writes its contact points in the body frames of state_out
+            if last_substep and self.solver_type == "uipc":
+                # SolverUIPC writes its contact points in the body frames of state_out
                 wp.copy(self.contact_state.body_q, self.state_1.body_q)
                 wp.copy(self.contact_state.body_qd, self.state_1.body_qd)
             if self.sim_substeps % 2 == 1 and substep == self.sim_substeps - 1:
@@ -184,8 +184,8 @@ if __name__ == "__main__":
         "--solver",
         type=str,
         default="xpbd",
-        choices=["xpbd", "mujoco", "kamino", "ipc"],
-        help="Solver type: xpbd (default), mujoco, kamino, or ipc",
+        choices=["xpbd", "mujoco", "kamino", "uipc"],
+        help="Solver type: xpbd (default), mujoco, kamino, or uipc",
     )
     viewer, args = newton.examples.init(parser)
     newton.examples.run(Example(viewer, args), args)

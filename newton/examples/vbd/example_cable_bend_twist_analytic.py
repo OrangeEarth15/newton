@@ -54,8 +54,8 @@ Runs:
 - `python -m newton.examples cable_bend_twist_analytic --cable-analytic-mode twist_max`
   - The maximum-twist reference row is displayed.
   - Twist rows distribute twist uniformly without visible bending.
-- `python -m newton.examples cable_bend_twist_analytic --solver ipc`
-  - Both bend and twist rows are displayed, simulated with SolverIPC.
+- `python -m newton.examples cable_bend_twist_analytic --solver uipc`
+  - Both bend and twist rows are displayed, simulated with SolverUIPC.
 """
 
 import math
@@ -164,8 +164,8 @@ class Example:
         builder.color()
         self.model = builder.finalize()
 
-        if self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        if self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.solver = newton.solvers.SolverVBD(self.model, iterations=self.sim_iterations)
         self.state_0 = self.model.state()
@@ -344,8 +344,8 @@ class Example:
             self.state_0, self.state_1 = self.state_1, self.state_0
 
     def capture(self) -> None:
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver.device.is_cuda and self.solver_type != "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver.device.is_cuda and self.solver_type != "uipc":
             with wp.ScopedCapture() as capture:
                 self._simulate_substeps()
             self.graph = capture.graph
@@ -551,7 +551,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cable dynamics solver.")
+    parser.add_argument("--solver", choices=["vbd", "uipc"], default="vbd", help="Cable dynamics solver.")
     parser.add_argument(
         "--cable-analytic-mode",
         metavar="MODE",

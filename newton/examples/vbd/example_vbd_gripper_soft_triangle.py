@@ -20,7 +20,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples vbd_gripper_soft_triangle`
-- `python -m newton.examples vbd_gripper_soft_triangle --solver ipc`
+- `python -m newton.examples vbd_gripper_soft_triangle --solver uipc`
 """
 
 from __future__ import annotations
@@ -131,8 +131,8 @@ class Example:
         self.viewer = viewer
         self.solver_type = getattr(args, "solver", "vbd")
         self.params = PARAMS
-        if self.solver_type == "ipc":
-            # SolverIPC's cloth has no contact thickness (the VBD path's 1 cm particle radius), and its default barrier
+        if self.solver_type == "uipc":
+            # SolverUIPC's cloth has no contact thickness (the VBD path's 1 cm particle radius), and its default barrier
             # distance d_hat stays below the gaps of the start: jaws 7 mm from the sheet would hold nothing at the start
             # and close to 6 mm. Its jaws start 3 mm from the sheet and are driven toward its plane, so that the drive
             # presses them onto it within the first steps and its force is the grip
@@ -162,9 +162,9 @@ class Example:
 
         newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.model)
 
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts, over the whole surface of the triangle
-            self.solver = newton.solvers.SolverIPC(self.model)
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts, over the whole surface of the triangle
+            self.solver = newton.solvers.SolverUIPC(self.model)
             self.collision_pipeline = None
         else:
             self.solver = newton.solvers.SolverVBD(
@@ -352,8 +352,8 @@ class Example:
 
     def capture(self):
         self.graph = None
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             return
         if self.model.device.is_cpu or not wp.config.verify_cuda:
             with wp.ScopedCapture(device=self.model.device) as capture:
@@ -396,7 +396,7 @@ class Example:
     def create_parser():
         parser = newton.examples.create_parser()
         parser.add_argument(
-            "--solver", choices=["vbd", "ipc"], default="vbd", help="Solver for the gripper and the cloth."
+            "--solver", choices=["vbd", "uipc"], default="vbd", help="Solver for the gripper and the cloth."
         )
         parser.set_defaults(num_frames=PARAMS["num_frames"])
         return parser

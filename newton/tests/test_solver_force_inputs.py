@@ -19,9 +19,9 @@ class TestSolverForceInputs(unittest.TestCase):
 _BOX_HALF = 0.1
 
 
-# SolverIPC refuses a start in contact (docs/solvers/ipc.rst > "The start"), so its models start the box this far
+# SolverUIPC refuses a start in contact (docs/solvers/uipc.rst > "The start"), so its models start the box this far
 # above the ground instead of 5 mm into it: inside the collision pipeline's gap, which still reports the contact
-_IPC_BOX_GAP = 0.002
+_UIPC_BOX_GAP = 0.002
 
 
 def _add_box_on_ground(builder: newton.ModelBuilder, gap: float = -0.005) -> int:
@@ -361,9 +361,9 @@ for device in devices:
             devices=[device],
             solver_fn=solver_fn,
         )
-    # SolverIPC: CUDA devices only, with the box started above the ground (see _IPC_BOX_GAP)
+    # SolverUIPC: CUDA devices only, with the box started above the ground (see _UIPC_BOX_GAP)
     if device.is_cuda:
-        ipc = requires("uipc_warp")(newton.solvers.SolverIPC)
+        uipc = requires("uipc_warp")(newton.solvers.SolverUIPC)
         for test_name, test_fn in (
             ("test_rigid_force_inputs_unchanged", test_rigid_force_inputs_unchanged),
             ("test_jointless_force_inputs_unchanged", test_jointless_force_inputs_unchanged),
@@ -372,11 +372,11 @@ for device in devices:
         ):
             add_function_test(
                 TestSolverForceInputs,
-                f"{test_name}_ipc",
+                f"{test_name}_uipc",
                 test_fn,
                 devices=[device],
-                solver_fn=ipc,
-                gap=_IPC_BOX_GAP,
+                solver_fn=uipc,
+                gap=_UIPC_BOX_GAP,
             )
     for solver_name, (solver_fn, with_box) in gradient_solvers.items():
         add_function_test(

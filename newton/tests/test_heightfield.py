@@ -13,7 +13,7 @@ import newton
 from newton import Heightfield
 from newton._src.utils import is_graph_capture_allocation_enabled
 from newton.solvers import SolverMuJoCo
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, assert_np_equal, requires
 
 _cuda_available = wp.is_cuda_available()
@@ -1155,10 +1155,10 @@ class TestHeightfield(unittest.TestCase):
         z_auto = rest_z(Heightfield(data=data, nrow=9, ncol=9, hx=4.0, hy=4.0))
         self.assertAlmostEqual(z_auto, 0.6, delta=0.02)
 
-    @unittest.skipUnless(_cuda_available, "SolverIPC runs on CUDA devices only")
+    @unittest.skipUnless(_cuda_available, "SolverUIPC runs on CUDA devices only")
     @requires("uipc_warp")
-    def test_heightfield_uniform_data_normalization_contract_ipc(self):
-        """The normalization contract of the test above with SolverIPC, which finds its own contacts."""
+    def test_heightfield_uniform_data_normalization_contract_uipc(self):
+        """The normalization contract of the test above with SolverUIPC, which finds its own contacts."""
 
         def rest_z(hfield):
             builder = newton.ModelBuilder()
@@ -1168,7 +1168,7 @@ class TestHeightfield(unittest.TestCase):
             builder.gravity = wp.vec3(0.0, 0.0, -9.81)
 
             model = builder.finalize()
-            solver = newton.solvers.SolverIPC(model)
+            solver = newton.solvers.SolverUIPC(model)
             state_0, state_1 = model.state(), model.state()
             dt = 0.002
             for _ in range(int(2.0 / dt)):
@@ -1183,7 +1183,7 @@ class TestHeightfield(unittest.TestCase):
         self.assertAlmostEqual(z_auto, 0.6, delta=0.02)
 
 
-# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+# SolverUIPC's cases above that are expected to fail, per configuration of its options: newton/tests/uipc/expected_failures.py
 mark_expected_failures(__name__)
 
 

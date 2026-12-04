@@ -18,7 +18,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples vbd_soft_rigid_mix_contact`
-- `python -m newton.examples vbd_soft_rigid_mix_contact --solver ipc`
+- `python -m newton.examples vbd_soft_rigid_mix_contact --solver uipc`
 """
 
 import os
@@ -319,9 +319,9 @@ def setup_sim(builder, info, params, solver_type="vbd"):
     pinned_original = wp.array(pq[top_idx].copy(), dtype=wp.vec3)
 
     pr = info["particle_radius"]
-    if solver_type == "ipc":
-        # SolverIPC finds its own contacts
-        return model, newton.solvers.SolverIPC(model), None, pinned_indices, pinned_original
+    if solver_type == "uipc":
+        # SolverUIPC finds its own contacts
+        return model, newton.solvers.SolverUIPC(model), None, pinned_indices, pinned_original
     solver = newton.solvers.SolverVBD(
         model=model,
         iterations=params["solver_iterations"],
@@ -418,7 +418,7 @@ class Example:
     def create_parser():
         parser = newton.examples.create_parser()
         parser.add_argument("--seed", type=int, default=42)
-        parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Solver for the cloth and bodies.")
+        parser.add_argument("--solver", choices=["vbd", "uipc"], default="vbd", help="Solver for the cloth and bodies.")
         # Default to the full settle + lift sequence so --test exercises the lift.
         parser.set_defaults(num_frames=PARAMS["settle_frames"] + PARAMS["lift_frames"])
         return parser

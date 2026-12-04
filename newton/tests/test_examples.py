@@ -531,13 +531,13 @@ add_basic_example_test(
     test_suffix="kamino",
     allow_output_regexes=[(_KAMINO_NON_FLOATING_ROOT_WARNING_RE, "stderr")],
 )
-# SolverIPC runs on CUDA devices only and needs libuipc-warp
+# SolverUIPC runs on CUDA devices only and needs libuipc-warp
 add_basic_example_test(
     name="basic.example_basic_pendulum",
     devices=cuda_test_devices,
-    test_options={"solver": "ipc", "requires": ("uipc_warp",)},
+    test_options={"solver": "uipc", "requires": ("uipc_warp",)},
     use_viewer=True,
-    test_suffix="ipc",
+    test_suffix="uipc",
 )
 
 add_basic_example_test(
@@ -594,9 +594,9 @@ add_example_batch(
 add_basic_example_test(
     name="basic.example_basic_joints",
     devices=cuda_test_devices,
-    test_options={"solver": "ipc", "requires": ("uipc_warp",)},
+    test_options={"solver": "uipc", "requires": ("uipc_warp",)},
     use_viewer=True,
-    test_suffix="ipc",
+    test_suffix="uipc",
 )
 
 add_example_batch(
@@ -618,9 +618,9 @@ add_example_batch(
 add_basic_example_test(
     name="basic.example_basic_mimic_joint",
     devices=cuda_test_devices,
-    test_options={"num-frames": 120, "solver": "ipc", "requires": ("uipc_warp",)},
+    test_options={"num-frames": 120, "solver": "uipc", "requires": ("uipc_warp",)},
     use_viewer=True,
-    test_suffix="ipc",
+    test_suffix="uipc",
 )
 
 add_example_batch(
@@ -723,9 +723,9 @@ add_example_batch(
 add_basic_example_test(
     name="basic.example_basic_dzhanibekov",
     devices=cuda_test_devices,
-    test_options={"num-frames": 230, "solver": "ipc", "requires": ("uipc_warp",)},
+    test_options={"num-frames": 230, "solver": "uipc", "requires": ("uipc_warp",)},
     use_viewer=True,
-    test_suffix="ipc",
+    test_suffix="uipc",
 )
 
 add_basic_example_test(
@@ -842,38 +842,38 @@ add_example_test(
 )
 
 
-# SolverIPC, with libuipc-warp's rod joints (CUDA devices only)
+# SolverUIPC, with libuipc-warp's rod joints (CUDA devices only)
 add_example_test(
     TestCableExamples,
     name="cable.example_cable_y_junction",
     devices=cuda_test_devices,
     use_viewer=True,
-    test_options={"num-frames": 20, "solver": "ipc", "requires": ("uipc_warp",)},
-    test_suffix="ipc",
+    test_options={"num-frames": 20, "solver": "uipc", "requires": ("uipc_warp",)},
+    test_suffix="uipc",
 )
 add_example_test(
     TestCableExamples,
     name="cable.example_cable_initial_rest_pose",
     devices=cuda_test_devices,
     use_viewer=True,
-    test_options={"num-frames": 120, "solver": "ipc", "requires": ("uipc_warp",)},
-    test_suffix="ipc",
+    test_options={"num-frames": 120, "solver": "uipc", "requires": ("uipc_warp",)},
+    test_suffix="uipc",
 )
 add_example_test(
     TestCableExamples,
     name="cable.example_cable_plectoneme",
     devices=cuda_test_devices,
     use_viewer=True,
-    test_options={"num-frames": 20, "solver": "ipc", "requires": ("uipc_warp",)},
-    test_suffix="ipc",
+    test_options={"num-frames": 20, "solver": "uipc", "requires": ("uipc_warp",)},
+    test_suffix="uipc",
 )
 add_example_test(
     TestCableExamples,
     name="cable.example_cable_pile",
     devices=cuda_test_devices,
     use_viewer=True,
-    test_options={"num-frames": 20, "solver": "ipc", "requires": ("uipc_warp",)},
-    test_suffix="ipc",
+    test_options={"num-frames": 20, "solver": "uipc", "requires": ("uipc_warp",)},
+    test_suffix="uipc",
 )
 
 
@@ -951,9 +951,9 @@ add_example_test(
     TestClothExamples,
     name="cloth.example_cloth_hanging",
     devices=cuda_test_devices,
-    test_options={"solver": "ipc", "requires": ("uipc_warp",)},
+    test_options={"solver": "uipc", "requires": ("uipc_warp",)},
     use_viewer=True,
-    test_suffix="ipc",
+    test_suffix="uipc",
 )
 add_example_test(
     TestClothExamples,
@@ -994,7 +994,7 @@ add_example_test(
 )
 add_example_test(
     TestClothExamples,
-    name="cloth.example_cloth_ipc",
+    name="cloth.example_cloth_uipc",
     devices=cuda_test_devices,
     test_options={"requires": ("uipc_warp",), "num-frames": 60, "cloth-res": 32},
     use_viewer=True,
@@ -1786,9 +1786,9 @@ for example_name in (
 add_contact_example_test(
     name="contacts.example_balance_bird",
     devices=cuda_test_devices,
-    test_options={"num-frames": 60, "solver": "ipc", "requires": ("uipc_warp",)},
+    test_options={"num-frames": 60, "solver": "uipc", "requires": ("uipc_warp",)},
     use_viewer=True,
-    test_suffix="ipc",
+    test_suffix="uipc",
 )
 
 
@@ -1892,9 +1892,9 @@ add_example_test(
     TestMultiphysicsExamples,
     name="multiphysics.example_softbody_gift",
     devices=cuda_test_devices,
-    test_options={"num-frames": 200, "solver": "ipc", "requires": ("uipc_warp",)},
+    test_options={"num-frames": 200, "solver": "uipc", "requires": ("uipc_warp",)},
     use_viewer=True,
-    test_suffix="ipc",
+    test_suffix="uipc",
 )
 add_example_test(
     TestMultiphysicsExamples,
@@ -1924,9 +1924,9 @@ add_example_test(
     TestMultiphysicsExamples,
     name="multiphysics.example_softbody_dropping_to_cloth",
     devices=cuda_test_devices,
-    test_options={"num-frames": 200, "solver": "ipc", "requires": ("uipc_warp",)},
+    test_options={"num-frames": 200, "solver": "uipc", "requires": ("uipc_warp",)},
     use_viewer=True,
-    test_suffix="ipc",
+    test_suffix="uipc",
 )
 add_example_batch(
     TestMultiphysicsExamples,
@@ -2092,9 +2092,9 @@ add_example_test(
     TestSoftbodyExamples,
     name="softbody.example_softbody_hanging",
     devices=cuda_test_devices,
-    test_options={"num-frames": 120, "solver": "ipc", "requires": ("uipc_warp",)},
+    test_options={"num-frames": 120, "solver": "uipc", "requires": ("uipc_warp",)},
     use_viewer=True,
-    test_suffix="ipc",
+    test_suffix="uipc",
 )
 
 
@@ -2264,27 +2264,27 @@ for example_name in (
     )
 
 
-# SolverIPC through the examples' --solver ipc (CUDA devices only, libuipc-warp). SolverIPC warns once of an input it
+# SolverUIPC through the examples' --solver uipc (CUDA devices only, libuipc-warp). SolverUIPC warns once of an input it
 # takes without reading (a restitution, a joint velocity limit), and, where bodies start on the ground or on each other
 # (in contact, which the barrier cannot start from), that it moved them apart before the first step
-_IPC_UNREAD_INPUT_WARNING_RE = r"(?m)^.*: NewtonWarning: SolverIPC does not (?:read|limit) [^\n]*\n(?:  [^\n]*\n?)?"
-_IPC_START_MOVED_WARNING_RE = (
-    r"(?m)^.*: NewtonWarning: SolverIPC moved parts of the model's start apart[^\n]*\n(?:  [^\n]*\n?)?"
+_UIPC_UNREAD_INPUT_WARNING_RE = r"(?m)^.*: NewtonWarning: SolverUIPC does not (?:read|limit) [^\n]*\n(?:  [^\n]*\n?)?"
+_UIPC_START_MOVED_WARNING_RE = (
+    r"(?m)^.*: NewtonWarning: SolverUIPC moved parts of the model's start apart[^\n]*\n(?:  [^\n]*\n?)?"
 )
 
 
-def add_ipc_example_test(cls: type, name: str, options: dict[str, Any] | None = None, **kwargs: Any) -> None:
+def add_uipc_example_test(cls: type, name: str, options: dict[str, Any] | None = None, **kwargs: Any) -> None:
     # a NewtonTestCase checks the example's output, which then may hold the warning
     allowed = kwargs.pop("allow_output_regexes", None)
     if issubclass(cls, NewtonTestCase):
-        allowed = [*(allowed or []), (_IPC_START_MOVED_WARNING_RE, "stderr")]
+        allowed = [*(allowed or []), (_UIPC_START_MOVED_WARNING_RE, "stderr")]
     add_example_test(
         cls,
         name=name,
         devices=cuda_test_devices,
-        test_options={"solver": "ipc", "requires": ("uipc_warp",), **(options or {})},
+        test_options={"solver": "uipc", "requires": ("uipc_warp",), **(options or {})},
         use_viewer=True,
-        test_suffix="ipc",
+        test_suffix="uipc",
         allow_output_regexes=allowed,
         **kwargs,
     )
@@ -2293,87 +2293,87 @@ def add_ipc_example_test(cls: type, name: str, options: dict[str, Any] | None = 
 add_basic_example_test(
     name="basic.example_basic_shapes",
     devices=cuda_test_devices,
-    test_options={"solver": "ipc", "requires": ("pxr.Usd", "uipc_warp"), "num-frames": 150},
+    test_options={"solver": "uipc", "requires": ("pxr.Usd", "uipc_warp"), "num-frames": 150},
     use_viewer=True,
-    test_suffix="ipc",
+    test_suffix="uipc",
 )
 add_basic_example_test(
     name="basic.example_basic_urdf",
     devices=cuda_test_devices,
-    test_options={"solver": "ipc", "requires": ("uipc_warp",), "num-frames": 200, "world-count": 4},
+    test_options={"solver": "uipc", "requires": ("uipc_warp",), "num-frames": 200, "world-count": 4},
     use_viewer=True,
-    test_suffix="ipc",
-    allow_output_regexes=[(_IPC_UNREAD_INPUT_WARNING_RE, "stderr")],
+    test_suffix="uipc",
+    allow_output_regexes=[(_UIPC_UNREAD_INPUT_WARNING_RE, "stderr")],
 )
 add_basic_example_test(
     name="basic.example_basic_heightfield",
     devices=cuda_test_devices,
-    test_options={"solver": "ipc", "requires": ("uipc_warp",), "num-frames": 120},
+    test_options={"solver": "uipc", "requires": ("uipc_warp",), "num-frames": 120},
     use_viewer=True,
-    test_suffix="ipc",
+    test_suffix="uipc",
 )
 add_basic_example_test(
     name="basic.example_basic_conveyor",
     devices=cuda_test_devices,
-    test_options={"solver": "ipc", "requires": ("uipc_warp",), "num-frames": 100},
+    test_options={"solver": "uipc", "requires": ("uipc_warp",), "num-frames": 100},
     use_viewer=True,
-    test_suffix="ipc",
-    allow_output_regexes=[(_IPC_START_MOVED_WARNING_RE, "stderr")],
+    test_suffix="uipc",
+    allow_output_regexes=[(_UIPC_START_MOVED_WARNING_RE, "stderr")],
 )
 add_basic_example_test(
     name="basic.example_basic_conveyor_forces",
     devices=cuda_test_devices,
-    test_options={"solver": "ipc", "requires": ("uipc_warp",), "num-frames": 600},
+    test_options={"solver": "uipc", "requires": ("uipc_warp",), "num-frames": 600},
     use_viewer=True,
-    test_suffix="ipc",
-    allow_output_regexes=[(_IPC_UNREAD_INPUT_WARNING_RE, "stderr"), (_IPC_START_MOVED_WARNING_RE, "stderr")],
+    test_suffix="uipc",
+    allow_output_regexes=[(_UIPC_UNREAD_INPUT_WARNING_RE, "stderr"), (_UIPC_START_MOVED_WARNING_RE, "stderr")],
 )
-add_ipc_example_test(TestCableExamples, "cable.example_cable_twist", {"num-frames": 20})
-add_ipc_example_test(TestCableExamples, "cable.example_cable_bundle_hysteresis", {"num-frames": 150})
-add_ipc_example_test(TestCableExamples, "vbd.example_cable_bend_stiffness")
-add_ipc_example_test(TestCableExamples, "vbd.example_cable_bend_twist_analytic")
-add_ipc_example_test(TestCableExamples, "vbd.example_cable_michell_threshold", {"num-frames": 360})
-add_ipc_example_test(TestCableExamples, "vbd.example_cable_torsion_material_mapping")
+add_uipc_example_test(TestCableExamples, "cable.example_cable_twist", {"num-frames": 20})
+add_uipc_example_test(TestCableExamples, "cable.example_cable_bundle_hysteresis", {"num-frames": 150})
+add_uipc_example_test(TestCableExamples, "vbd.example_cable_bend_stiffness")
+add_uipc_example_test(TestCableExamples, "vbd.example_cable_bend_twist_analytic")
+add_uipc_example_test(TestCableExamples, "vbd.example_cable_michell_threshold", {"num-frames": 360})
+add_uipc_example_test(TestCableExamples, "vbd.example_cable_torsion_material_mapping")
 # With contact_damping="material" and StableNH membrane elasticity the curved sheet dropped from 10 m stays near
 # (0, 0) and is still rocking (~0.35 m/s) through frame 500 before settling cleanly (< 0.01 m/s) by frame 540
 # (vs VBD's 400 frames).
-add_ipc_example_test(
+add_uipc_example_test(
     TestClothExamples, "cloth.example_cloth_bending", {"requires": ("pxr.Usd", "uipc_warp"), "num-frames": 540}
 )
-add_ipc_example_test(
+add_uipc_example_test(
     TestClothExamples,
     "cloth.example_cloth_franka",
     {"requires": ("pxr.Usd", "trimesh", "collada", "uipc_warp"), "num-frames": 50},
 )
-add_ipc_example_test(
+add_uipc_example_test(
     TestClothExamples, "cloth.example_cloth_twist", {"requires": ("pxr.Usd", "uipc_warp"), "num-frames": 100}
 )
-add_ipc_example_test(TestClothExamples, "cloth.example_cloth_rollers", {"num-frames": 200})
-add_ipc_example_test(TestClothExamples, "cloth.example_cloth_poker_cards", {"num-frames": 100})
-add_ipc_example_test(TestClothExamples, "vbd.example_cloth_stiff_material_stretch", {"num-frames": 360})
-add_ipc_example_test(TestClothExamples, "vbd.example_vbd_gripper_soft_triangle", {"num-frames": 360})
-add_ipc_example_test(TestClothExamples, "vbd.example_vbd_gripper_soft_grid", {"num-frames": 360})
-add_ipc_example_test(
+add_uipc_example_test(TestClothExamples, "cloth.example_cloth_rollers", {"num-frames": 200})
+add_uipc_example_test(TestClothExamples, "cloth.example_cloth_poker_cards", {"num-frames": 100})
+add_uipc_example_test(TestClothExamples, "vbd.example_cloth_stiff_material_stretch", {"num-frames": 360})
+add_uipc_example_test(TestClothExamples, "vbd.example_vbd_gripper_soft_triangle", {"num-frames": 360})
+add_uipc_example_test(TestClothExamples, "vbd.example_vbd_gripper_soft_grid", {"num-frames": 360})
+add_uipc_example_test(
     TestRobotExamples,
     "robot.example_robot_cartpole",
     {"requires": ("pxr.Usd", "uipc_warp"), "num-frames": 100, "world-count": 2},
 )
-add_ipc_example_test(
+add_uipc_example_test(
     TestRobotExamples,
     "robot.example_robot_ur10",
     {"requires": ("pxr.Usd", "uipc_warp"), "num-frames": 100, "world-count": 2},
 )
-add_ipc_example_test(
+add_uipc_example_test(
     TestRobotExamples,
     "robot.example_robot_anymal_d",
     {"requires": ("pxr.Usd", "uipc_warp"), "num-frames": 300, "world-count": 1},
 )
-add_ipc_example_test(
+add_uipc_example_test(
     TestRobotExamples,
     "robot.example_robot_g1",
     {"requires": ("pxr.Usd", "uipc_warp"), "num-frames": 300, "world-count": 1},
 )
-add_ipc_example_test(
+add_uipc_example_test(
     TestRobotExamples,
     "robot.example_robot_h1",
     {"requires": ("pxr.Usd", "uipc_warp"), "num-frames": 200, "world-count": 1},
@@ -2386,29 +2386,29 @@ for example_name, frames in (
     add_contact_example_test(
         name=example_name,
         devices=cuda_test_devices,
-        test_options={"num-frames": frames, "solver": "ipc", "requires": ("uipc_warp",)},
+        test_options={"num-frames": frames, "solver": "uipc", "requires": ("uipc_warp",)},
         use_viewer=True,
-        test_suffix="ipc",
-        allow_output_regexes=[(_IPC_UNREAD_INPUT_WARNING_RE, "stderr"), (_IPC_START_MOVED_WARNING_RE, "stderr")],
+        test_suffix="uipc",
+        allow_output_regexes=[(_UIPC_UNREAD_INPUT_WARNING_RE, "stderr"), (_UIPC_START_MOVED_WARNING_RE, "stderr")],
     )
 add_contact_example_test(
     name="contacts.example_pyramid",
     devices=cuda_test_devices,
-    test_options={"num-frames": 120, "num-pyramids": 3, "pyramid-size": 5, "solver": "ipc", "requires": ("uipc_warp",)},
+    test_options={"num-frames": 120, "num-pyramids": 3, "pyramid-size": 5, "solver": "uipc", "requires": ("uipc_warp",)},
     use_viewer=True,
-    test_suffix="ipc",
+    test_suffix="uipc",
     expect_output_regexes=[(_PYRAMID_BUILD_OUTPUT_RE, "stdout")],
-    allow_output_regexes=[(_IPC_START_MOVED_WARNING_RE, "stderr")],
+    allow_output_regexes=[(_UIPC_START_MOVED_WARNING_RE, "stderr")],
 )
-add_ipc_example_test(TestMultiphysicsExamples, "multiphysics.example_rigid_soft_contact", {"num-frames": 180})
-add_ipc_example_test(
+add_uipc_example_test(TestMultiphysicsExamples, "multiphysics.example_rigid_soft_contact", {"num-frames": 180})
+add_uipc_example_test(
     TestSensorExamples, "sensors.example_sensor_contact", {"requires": ("pxr.Usd", "uipc_warp"), "num-frames": 160}
 )
-add_ipc_example_test(
+add_uipc_example_test(
     TestSensorExamples, "sensors.example_sensor_imu", {"requires": ("pxr.Usd", "uipc_warp"), "num-frames": 200}
 )
 # the plug on a D6 joint of three linear axes, the latch on a driven, limited hinge, the cable on rod joints
-add_ipc_example_test(
+add_uipc_example_test(
     TestUSDDependentExamples,
     "contacts.example_contacts_rj45_plug",
     {"requires": ("pxr.Usd", "uipc_warp"), "num-frames": 60},
@@ -2420,8 +2420,8 @@ for example_name, frames in (
     ("tendon.example_tendon_mujoco_switch", 210),
     ("tendon.example_tendon_3d_routing", 60),
 ):
-    add_ipc_example_test(TestTendonExamples, example_name, {"num-frames": frames})
-add_ipc_example_test(
+    add_uipc_example_test(TestTendonExamples, example_name, {"num-frames": frames})
+add_uipc_example_test(
     TestUSDDependentExamples,
     "softbody.example_softbody_franka",
     {"requires": ("pxr.Usd", "trimesh", "collada", "uipc_warp"), "num-frames": 100},
@@ -2431,7 +2431,7 @@ for example_name in (
     "vbd.example_vbd_soft_rigid_contact",
     "vbd.example_vbd_soft_rigid_mix_contact",
 ):
-    add_ipc_example_test(TestUSDDependentExamples, example_name, {"requires": ("pxr.Usd", "uipc_warp")})
+    add_uipc_example_test(TestUSDDependentExamples, example_name, {"requires": ("pxr.Usd", "uipc_warp")})
 
 
 class TestAutoDiscoveredExamples(unittest.TestCase):

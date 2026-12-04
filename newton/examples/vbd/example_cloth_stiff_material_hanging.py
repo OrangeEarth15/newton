@@ -14,7 +14,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cloth_stiff_material_hanging`
-- `python -m newton.examples cloth_stiff_material_hanging --solver ipc`
+- `python -m newton.examples cloth_stiff_material_hanging --solver uipc`
 """
 
 import os
@@ -88,11 +88,11 @@ class Example:
             flags[fixed_vertex_id] = flags[fixed_vertex_id] & ~ParticleFlags.ACTIVE
         self.model.particle_flags = wp.array(flags)
 
-        if self.solver_type == "ipc":
+        if self.solver_type == "uipc":
             # Match SolverVBD's particle_enable_self_contact=False and use MAS for the stiff (tri_ke=1e8) membrane.
-            self.solver = newton.solvers.SolverIPC(
+            self.solver = newton.solvers.SolverUIPC(
                 self.model,
-                newton.solvers.SolverIPC.Config(pcg_preconditioner="mas", contact_mesh_self_collision=False),
+                newton.solvers.SolverUIPC.Config(pcg_preconditioner="mas", contact_mesh_self_collision=False),
             )
         else:
             self.solver = newton.solvers.SolverVBD(
@@ -107,8 +107,8 @@ class Example:
         self.state_1 = self.model.state()
         self.control = self.model.control()
 
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts
             self.collision_pipeline = None
             self.contacts = None
         else:
@@ -120,8 +120,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if wp.get_device().is_cuda and self.solver_type != "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if wp.get_device().is_cuda and self.solver_type != "uipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -182,7 +182,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cloth solver.")
+    parser.add_argument("--solver", choices=["vbd", "uipc"], default="vbd", help="Cloth solver.")
 
     viewer, args = newton.examples.init(parser)
 

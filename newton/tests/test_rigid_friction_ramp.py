@@ -28,7 +28,7 @@ import numpy as np
 import warp as wp
 
 import newton
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import (
     MUJOCO_MODULES,
     add_function_test,
@@ -502,12 +502,12 @@ _SOLVERS = {
         "stopping_distance_rel_tol": 0.02,
         "stopping_distance_rest_speed_max": STOPPING_REST_SPEED_MAX,
     },
-    # SolverIPC finds its own contacts. d_hat below BOX_GAP: the boxes start 1 mm above the ramps, and a gap inside
+    # SolverUIPC finds its own contacts. d_hat below BOX_GAP: the boxes start 1 mm above the ramps, and a gap inside
     # d_hat starts the barrier compressed; newton_velocity_tol below what a substep adds to a slow slide (1e-3 m/s)
-    "ipc": {
+    "uipc": {
         "factory": requires("uipc_warp")(
-            lambda model: newton.solvers.SolverIPC(
-                model, newton.solvers.SolverIPC.Config(contact_d_hat=5.0e-4, newton_velocity_tolerance=1.0e-3)
+            lambda model: newton.solvers.SolverUIPC(
+                model, newton.solvers.SolverUIPC.Config(contact_d_hat=5.0e-4, newton_velocity_tolerance=1.0e-3)
             )
         ),
         "native_contacts": True,
@@ -725,7 +725,7 @@ for device in devices:
             continue
         if device.is_cuda and solver_name == "mujoco_cpu":
             continue
-        if device.is_cpu and solver_name == "ipc":
+        if device.is_cpu and solver_name == "uipc":
             continue
         add_function_test(
             _RAMP_SUITES.get(solver_name, TestRigidFrictionRamp),
@@ -756,7 +756,7 @@ for device in devices:
         )
 
 
-# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+# SolverUIPC's cases above that are expected to fail, per configuration of its options: newton/tests/uipc/expected_failures.py
 mark_expected_failures(__name__)
 
 

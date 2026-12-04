@@ -18,7 +18,7 @@ where mu = tri_ke, lmbd_nh = tri_ka + tri_ke, and Poisson ratio
 nu = tri_ka / (tri_ka + 2 * tri_ke).
 
 The example validates the Neo-Hookean membrane against the StableNH
-closed-form prediction for both SolverVBD and SolverIPC (``--solver ipc``).
+closed-form prediction for both SolverVBD and SolverUIPC (``--solver uipc``).
 
 Success criteria:
 - 5 blue-and-white checkerboard sheets are oriented so that they are parallel to the ground plane.
@@ -28,7 +28,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cloth_stiff_material_stretch`
-- `python -m newton.examples cloth_stiff_material_stretch --solver ipc`
+- `python -m newton.examples cloth_stiff_material_stretch --solver uipc`
 """
 
 import numpy as np
@@ -139,8 +139,8 @@ class Example:
         # Disable gravity — pure stretch experiment.
         self.model.set_gravity((0.0, 0.0, 0.0))
 
-        if self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        if self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.solver = newton.solvers.SolverVBD(
                 model=self.model,
@@ -151,8 +151,8 @@ class Example:
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts
             self.collision_pipeline = None
             self.contacts = None
         else:
@@ -171,8 +171,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if wp.get_device().is_cuda and self.solver_type != "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if wp.get_device().is_cuda and self.solver_type != "uipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -255,7 +255,7 @@ class Example:
         )
 
         # Area-preservation regression: each sheet's measured area should be
-        # within 10% of the closed-form StableNH prediction (for both VBD and IPC).
+        # within 10% of the closed-form StableNH prediction (for both VBD and UIPC).
         measured = self.measure_area_ratios()
         for nu, m in zip(self.POISSON_RATIOS, measured, strict=True):
             theory = _theoretical_area_ratio(self.STRETCH, nu)
@@ -272,7 +272,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cloth solver.")
+    parser.add_argument("--solver", choices=["vbd", "uipc"], default="vbd", help="Cloth solver.")
     viewer, args = newton.examples.init(parser)
     example = Example(viewer=viewer, args=args)
     newton.examples.run(example, args)

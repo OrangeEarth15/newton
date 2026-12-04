@@ -16,7 +16,7 @@ Runs:
 - `python -m newton.examples basic_shapes --solver vbd`
 - `python -m newton.examples basic_shapes`
 - `python -m newton.examples basic_shapes --solver kamino`
-- `python -m newton.examples basic_shapes --solver ipc`
+- `python -m newton.examples basic_shapes --solver uipc`
 """
 
 import numpy as np
@@ -49,7 +49,7 @@ class Example:
         if self.solver_type == "vbd":
             builder.default_shape_cfg.ke = 1.0e8
             builder.default_shape_cfg.kd = 5.0e5
-        elif self.solver_type != "ipc":  # SolverIPC's contact has no torsional or rolling friction
+        elif self.solver_type != "uipc":  # SolverUIPC's contact has no torsional or rolling friction
             builder.default_shape_cfg.mu_torsional = 0.01  # Contact stiffness
             builder.default_shape_cfg.mu_rolling = 3e-3  # Contact stiffness
 
@@ -124,8 +124,8 @@ class Example:
             solver_config.dynamics.cull_speculative_contacts = False
             solver_config.scc.max_alternating_iterations = 2
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
-        elif self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.solver = newton.solvers.SolverXPBD(self.model, iterations=5)
 
@@ -145,8 +145,8 @@ class Example:
                 speculative_contact_gap_max=0.1,
             )
             self.contacts = self.collision_pipeline.contacts()
-        elif self.solver_type == "ipc":
-            # SolverIPC finds its own contacts
+        elif self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts
             self.collision_pipeline = None
             self.contacts = None
         else:
@@ -172,8 +172,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         with wp.ScopedCapture() as capture:
@@ -227,8 +227,8 @@ class Example:
         self.sim_time += self.frame_dt
 
     def test_final(self):
-        if self.solver_type == "ipc":
-            self._test_final_ipc()
+        if self.solver_type == "uipc":
+            self._test_final_uipc()
             return
         self.sphere_pos[2] = 0.5
         sphere_q = wp.transform(self.sphere_pos, wp.quat_identity())
@@ -298,8 +298,8 @@ class Example:
             if int(self.contacts.rigid_contact_count.numpy()[0]) == 0:
                 raise ValueError("Kamino did not export contacts for visualization")
 
-    def _test_final_ipc(self):
-        """The rest poses of test_final, with SolverIPC's barrier gap: a resting shape stays up to its barrier distance
+    def _test_final_uipc(self):
+        """The rest poses of test_final, with SolverUIPC's barrier gap: a resting shape stays up to its barrier distance
         d_hat (at most 0.01 m) above the ground, so its height may exceed the rest height by that much."""
         body_q = self.state_0.body_q.numpy()
         # body: (name, rest height, tolerance of the position and the rotation)
@@ -330,8 +330,8 @@ if __name__ == "__main__":
         "--solver",
         type=str,
         default="xpbd",
-        choices=["vbd", "xpbd", "kamino", "ipc"],
-        help="Solver type: xpbd (default), vbd, kamino, or ipc",
+        choices=["vbd", "xpbd", "kamino", "uipc"],
+        help="Solver type: xpbd (default), vbd, kamino, or uipc",
     )
 
     viewer, args = newton.examples.init(parser)

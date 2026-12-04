@@ -14,7 +14,7 @@ from newton._src.solvers.kamino._src.geometry import ContactAggregation
 from newton._src.utils import is_graph_capture_allocation_enabled
 from newton.sensors import SensorContact
 from newton.solvers import SolverKamino, SolverMuJoCo, SolverSteel
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, assert_np_equal, requires
 from newton.tests.utils import basics
 
@@ -1039,17 +1039,17 @@ class TestSensorContactSteel(unittest.TestCase):
 
 
 @requires("uipc_warp")
-@unittest.skipUnless(wp.is_cuda_available(), "SolverIPC runs on CUDA devices only")
-class TestSensorContactIPC(unittest.TestCase):
-    """End-to-end contact-sensor tests using SolverIPC's own contacts and its ``CONTACT_F`` observable.
+@unittest.skipUnless(wp.is_cuda_available(), "SolverUIPC runs on CUDA devices only")
+class TestSensorContactUIPC(unittest.TestCase):
+    """End-to-end contact-sensor tests using SolverUIPC's own contacts and its ``CONTACT_F`` observable.
 
-    The scenes are those of :class:`TestSensorContactMuJoCo`. SolverIPC's contact rows are its contact terms, several
-    per pair of shapes; the sensor sums them per body (docs/solvers/ipc.rst > "Contact output").
+    The scenes are those of :class:`TestSensorContactMuJoCo`. SolverUIPC's contact rows are its contact terms, several
+    per pair of shapes; the sensor sums them per body (docs/solvers/uipc.rst > "Contact output").
     """
 
     def _settle(self, model, sensors, steps=480, avg_steps=10, sim_dt=1.0 / 240.0):
         """Step 2 s and return each sensor's total and friction force averaged over the last ``avg_steps`` steps."""
-        solver = newton.solvers.SolverIPC(model)
+        solver = newton.solvers.SolverUIPC(model)
         pipeline = newton.CollisionPipeline(model, rigid_contact_max=solver.get_max_contact_count(), soft_contact_max=0)
         contacts = pipeline.contacts()  # the step writes its own contacts here; the pipeline never collides
         observables = solver.observables(contacts=contacts, kinds=sensors[0].solver_observable_kinds)

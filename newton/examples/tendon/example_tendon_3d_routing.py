@@ -20,7 +20,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples tendon_3d_routing`
-- `python -m newton.examples tendon_3d_routing --solver ipc`
+- `python -m newton.examples tendon_3d_routing --solver uipc`
 """
 
 import numpy as np
@@ -220,8 +220,8 @@ class Example:
         builder.add_ground_plane()
         self.model = builder.finalize()
 
-        if self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        if self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.solver = newton.solvers.SolverXPBD(
                 self.model,
@@ -232,8 +232,8 @@ class Example:
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
-        # SolverIPC finds its own contacts
-        self.collision_pipeline = None if self.solver_type == "ipc" else newton.CollisionPipeline(self.model)
+        # SolverUIPC finds its own contacts
+        self.collision_pipeline = None if self.solver_type == "uipc" else newton.CollisionPipeline(self.model)
         self.contacts = None if self.collision_pipeline is None else self.collision_pipeline.contacts()
         self._initial_body_q = self.state_0.body_q.numpy().copy()
         self._pulley_theta = np.zeros(3, dtype=np.float64)
@@ -250,8 +250,8 @@ class Example:
 
     def capture(self):
         self.graph = None
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             return
         if self.model.device.is_cuda and not wp.config.verify_cuda:
             with wp.ScopedCapture(device=self.model.device) as capture:
@@ -355,7 +355,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", type=str, choices=["xpbd", "ipc"], default="xpbd", help="Solver backend to use.")
+    parser.add_argument("--solver", type=str, choices=["xpbd", "uipc"], default="xpbd", help="Solver backend to use.")
     viewer, args = newton.examples.init(parser)
     example = Example(viewer, args)
     newton.examples.run(example, args)

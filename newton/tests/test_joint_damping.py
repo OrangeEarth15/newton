@@ -293,18 +293,18 @@ for device in devices:
 for device in get_cuda_test_devices():
     add_function_test(
         TestJointDamping,
-        "test_revolute_joint_damping_decays_velocity_ipc",
+        "test_revolute_joint_damping_decays_velocity_uipc",
         test_revolute_joint_damping_decays_velocity,
         devices=[device],
-        solver_fn=requires("uipc_warp")(newton.solvers.SolverIPC),
+        solver_fn=requires("uipc_warp")(newton.solvers.SolverUIPC),
         sync_joint_qd=False,
     )
     add_function_test(
         TestJointDamping,
-        "test_ball_joint_damping_matches_featherstone_ipc",
+        "test_ball_joint_damping_matches_featherstone_uipc",
         test_ball_joint_damping_matches_featherstone,
         devices=[device],
-        solver_fn=requires("uipc_warp")(newton.solvers.SolverIPC),
+        solver_fn=requires("uipc_warp")(newton.solvers.SolverUIPC),
     )
     add_function_test(
         TestJointDamping,

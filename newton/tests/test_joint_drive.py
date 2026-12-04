@@ -9,7 +9,7 @@ import warp as wp
 import newton
 from newton import ModelFlags
 from newton.solvers import SolverMuJoCo
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, requires
 
 
@@ -65,9 +65,9 @@ class TestJointDrive(unittest.TestCase):
 
     @staticmethod
     def _delta(expected, implicit):
-        """The tolerance of a velocity after one step: 1e-4, and with SolverIPC 5e-3 of it. SolverIPC turns its
+        """The tolerance of a velocity after one step: 1e-4, and with SolverUIPC 5e-3 of it. SolverUIPC turns its
         near-rigid affine body along a straight line in its 12 coordinates and back onto the rotations, which adds a
-        term of order (omega dt)^3 to a step (test_drives_are_implicit_euler in newton/tests/ipc/test_ipc_joints.py):
+        term of order (omega dt)^3 to a step (test_drives_are_implicit_euler in newton/tests/uipc/test_uuipc_joints.py):
         the revolute joints here turn by 0.34 rad and 0.56 rad in a step, and end it 1.9e-4 and 2.2e-3 of their
         velocity short of implicit Euler's."""
         return max(1.0e-4, 5.0e-3 * abs(expected)) if implicit else 1.0e-4
@@ -170,13 +170,13 @@ class TestJointDrive(unittest.TestCase):
         contacts = collision_pipeline.contacts()
         collision_pipeline.collide(state_in, contacts)
         newton.eval_fk(model, model.joint_q, model.joint_qd, state_in)
-        implicit = solver_name == "ipc"
+        implicit = solver_name == "uipc"
         if implicit:
             # converged to the solve's round-off, so that the velocity is the step's own (the defaults end the Newton
-            # loop on an update below 0.1 rad/s per step, as "Tolerances" in docs/solvers/ipc.rst describes)
-            solver = newton.solvers.SolverIPC(
+            # loop on an update below 0.1 rad/s per step, as "Tolerances" in docs/solvers/uipc.rst describes)
+            solver = newton.solvers.SolverUIPC(
                 model,
-                newton.solvers.SolverIPC.Config(
+                newton.solvers.SolverUIPC.Config(
                     newton_velocity_tolerance=1e-6,
                     newton_transrate_tolerance=1e-6,
                     pcg_tolerance=1e-12,
@@ -390,11 +390,11 @@ class TestJointDrive(unittest.TestCase):
 
 
 @requires("uipc_warp")
-@unittest.skipUnless(wp.is_cuda_available(), "SolverIPC runs on CUDA devices only")
-class TestJointDriveIPC(unittest.TestCase):
-    """The drive checks of :class:`TestJointDrive` with SolverIPC.
+@unittest.skipUnless(wp.is_cuda_available(), "SolverUIPC runs on CUDA devices only")
+class TestJointDriveUIPC(unittest.TestCase):
+    """The drive checks of :class:`TestJointDrive` with SolverUIPC.
 
-    SolverIPC's drive is exact for implicit Euler (docs/solvers/ipc.rst > "Joints"), so the expected velocity is that
+    SolverUIPC's drive is exact for implicit Euler (docs/solvers/uipc.rst > "Joints"), so the expected velocity is that
     of implicit Euler, not MuJoCo's explicit force. The joints start 100 m and 100 rad from their zero, so the checks
     also cover a prismatic joint far from the origin and a revolute joint's angle many turns away.
     """
@@ -406,12 +406,12 @@ class TestJointDriveIPC(unittest.TestCase):
     def test_joint_drive_prismatic(self):
         for up, motion in product(range(3), range(3)):
             with self.subTest(up=up, motion=motion):
-                self.run_test_joint_drive_no_limits(True, up, motion, solver_name="ipc")
+                self.run_test_joint_drive_no_limits(True, up, motion, solver_name="uipc")
 
     def test_joint_drive_revolute(self):
         for up, motion in product(range(3), range(3)):
             with self.subTest(up=up, motion=motion):
-                self.run_test_joint_drive_no_limits(False, up, motion, solver_name="ipc")
+                self.run_test_joint_drive_no_limits(False, up, motion, solver_name="uipc")
 
 
 mark_expected_failures(__name__)

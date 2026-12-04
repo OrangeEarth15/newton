@@ -26,7 +26,7 @@ from newton._src.solvers.mujoco.utils import MjcEqualityTargetKind
 from newton._src.utils.import_mjcf import _load_and_expand_mjcf, parse_mjcf
 from newton._src.utils.texture import load_texture, normalize_texture
 from newton.solvers import SolverMuJoCo
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, has_module, requires
 
 MASSLESS_FIXED_ROOT_MJCF = """
@@ -779,10 +779,10 @@ class TestImportMjcfBasic(unittest.TestCase):
         self._check_massless_fixed_root_drops(lambda model: newton.solvers.SolverXPBD(model, iterations=2))
 
     @requires("uipc_warp")
-    def test_massless_fixed_root_opt_in_is_dynamic_ipc(self):
+    def test_massless_fixed_root_opt_in_is_dynamic_uipc(self):
         if not wp.get_device().is_cuda:
-            self.skipTest("SolverIPC runs on CUDA devices only")
-        self._check_massless_fixed_root_drops(newton.solvers.SolverIPC)
+            self.skipTest("SolverUIPC runs on CUDA devices only")
+        self._check_massless_fixed_root_drops(newton.solvers.SolverUIPC)
 
     def _check_massless_fixed_root_drops(self, make_solver):
         dt = 1.0 / 60.0
@@ -13287,11 +13287,11 @@ class TestImportMjcfHeightfieldOrientation(unittest.TestCase):
         self._check_hfield_row_orientation(lambda model: newton.solvers.SolverXPBD(model, iterations=10))
 
     @requires("uipc_warp")
-    def test_hfield_row_orientation_matches_mujoco_ipc(self):
-        """The same probes with SolverIPC, which takes the heightfield as Newton's collision triangles."""
+    def test_hfield_row_orientation_matches_mujoco_uipc(self):
+        """The same probes with SolverUIPC, which takes the heightfield as Newton's collision triangles."""
         if not wp.get_device().is_cuda:
-            self.skipTest("SolverIPC runs on CUDA devices only")
-        self._check_hfield_row_orientation(newton.solvers.SolverIPC)
+            self.skipTest("SolverUIPC runs on CUDA devices only")
+        self._check_hfield_row_orientation(newton.solvers.SolverUIPC)
 
     def _check_hfield_row_orientation(self, make_solver):
         mjcf = """\
@@ -13357,11 +13357,11 @@ class TestImportMjcfHeightfieldOrientation(unittest.TestCase):
         self._check_hfield_constant_inline_data(lambda model: newton.solvers.SolverXPBD(model, iterations=10))
 
     @requires("uipc_warp")
-    def test_hfield_constant_inline_data_matches_mujoco_ipc(self):
-        """The same probes with SolverIPC, which takes the heightfield as Newton's collision triangles."""
+    def test_hfield_constant_inline_data_matches_mujoco_uipc(self):
+        """The same probes with SolverUIPC, which takes the heightfield as Newton's collision triangles."""
         if not wp.get_device().is_cuda:
-            self.skipTest("SolverIPC runs on CUDA devices only")
-        self._check_hfield_constant_inline_data(newton.solvers.SolverIPC)
+            self.skipTest("SolverUIPC runs on CUDA devices only")
+        self._check_hfield_constant_inline_data(newton.solvers.SolverUIPC)
 
     def _check_hfield_constant_inline_data(self, make_solver):
         mjcf = """\
@@ -13471,7 +13471,7 @@ class TestImportMjcfHeightfieldOrientation(unittest.TestCase):
             np.testing.assert_allclose(imported_grid(png, {"terrain.png": png_payload}), flipped)
 
 
-# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+# SolverUIPC's cases above that are expected to fail, per configuration of its options: newton/tests/uipc/expected_failures.py
 mark_expected_failures(__name__)
 
 

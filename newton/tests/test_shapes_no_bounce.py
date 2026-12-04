@@ -15,7 +15,7 @@ import numpy as np
 import warp as wp
 
 import newton
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import add_function_test, get_selected_cuda_test_devices, requires
 
 
@@ -250,10 +250,10 @@ add_function_test(
 )
 add_function_test(
     TestShapesNoBounce,
-    "test_shapes_never_exceed_initial_z_ipc",
+    "test_shapes_never_exceed_initial_z_uipc",
     test_shapes_never_exceed_initial_z,
     devices=get_selected_cuda_test_devices(),
-    solver_fn=requires("uipc_warp")(newton.solvers.SolverIPC),
+    solver_fn=requires("uipc_warp")(newton.solvers.SolverUIPC),
 )
 mark_expected_failures(__name__)
 

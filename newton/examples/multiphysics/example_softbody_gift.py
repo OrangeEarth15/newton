@@ -147,8 +147,8 @@ class Example:
         self.iterations = 15
         self.sim_dt = self.frame_dt / self.sim_substeps
 
-        if self.solver_type not in ("vbd", "ipc"):
-            raise ValueError("The falling gift example supports the VBD and IPC solvers.")
+        if self.solver_type not in ("vbd", "uipc"):
+            raise ValueError("The falling gift example supports the VBD and UIPC solvers.")
 
         # Simulation parameters
         self.base_height = 20.0
@@ -218,8 +218,8 @@ class Example:
         self.model.soft_contact_kd = 5.0e-1
         self.model.soft_contact_mu = 1.0
 
-        if self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        if self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.solver = newton.solvers.SolverVBD(
                 model=self.model,
@@ -235,8 +235,8 @@ class Example:
         self.state_1 = self.model.state()
         self.control = self.model.control()
 
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts
             self.collision_pipeline = None
             self.contacts = None
         else:
@@ -253,8 +253,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         with wp.ScopedCapture() as capture:
@@ -310,7 +310,7 @@ class Example:
             "--solver",
             help="Type of solver",
             type=str,
-            choices=["vbd", "ipc"],
+            choices=["vbd", "uipc"],
             default="vbd",
         )
         return parser

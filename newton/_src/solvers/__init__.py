@@ -8,26 +8,26 @@ if TYPE_CHECKING:
     from . import mujoco, style3d
     from .featherstone import SolverFeatherstone
     from .implicit_mpm import SolverImplicitMPM
-    from .ipc import SolverIPC
     from .kamino import SolverKamino
     from .mujoco.solver_mujoco import SolverMuJoCo
     from .semi_implicit import SolverSemiImplicit
     from .solver import SolverBase
     from .steel import SolverSteel
     from .style3d.solver_style3d import SolverStyle3D
+    from .uipc import SolverUIPC
     from .vbd import SolverVBD
     from .xpbd import SolverXPBD
 
 __all__ = [
     "SolverBase",
     "SolverFeatherstone",
-    "SolverIPC",
     "SolverImplicitMPM",
     "SolverKamino",
     "SolverMuJoCo",
     "SolverSemiImplicit",
     "SolverSteel",
     "SolverStyle3D",
+    "SolverUIPC",
     "SolverVBD",
     "SolverXPBD",
     "mujoco",
@@ -41,13 +41,13 @@ __all__ = [
 _LAZY_IMPORTS: dict[str, tuple[str, str | None]] = {
     "SolverBase": (".solver", "SolverBase"),
     "SolverFeatherstone": (".featherstone", "SolverFeatherstone"),
-    "SolverIPC": (".ipc", "SolverIPC"),
     "SolverImplicitMPM": (".implicit_mpm", "SolverImplicitMPM"),
     "SolverKamino": (".kamino", "SolverKamino"),
     "SolverMuJoCo": (".mujoco.solver_mujoco", "SolverMuJoCo"),
     "SolverSemiImplicit": (".semi_implicit", "SolverSemiImplicit"),
     "SolverSteel": (".steel", "SolverSteel"),
     "SolverStyle3D": (".style3d.solver_style3d", "SolverStyle3D"),
+    "SolverUIPC": (".uipc", "SolverUIPC"),
     "SolverVBD": (".vbd", "SolverVBD"),
     "SolverXPBD": (".xpbd", "SolverXPBD"),
     "mujoco": (".mujoco", None),

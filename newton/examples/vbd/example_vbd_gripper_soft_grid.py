@@ -22,7 +22,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples vbd_gripper_soft_grid`
-- `python -m newton.examples vbd_gripper_soft_grid --solver ipc`
+- `python -m newton.examples vbd_gripper_soft_grid --solver uipc`
 """
 
 from __future__ import annotations
@@ -129,9 +129,9 @@ class Example:
         self.viewer = viewer
         self.solver_type = getattr(args, "solver", "vbd")
         self.params = {**PARAMS, "finger_mesh": getattr(args, "finger_mesh", PARAMS["finger_mesh"])}
-        if self.solver_type == "ipc":
+        if self.solver_type == "uipc":
             # the grid's long edges lie on the open jaws' inner faces (|y| = open_half_gap - finger_half), a start in
-            # contact that SolverIPC refuses: narrow the grid by 5 mm so it starts clear of the jaws
+            # contact that SolverUIPC refuses: narrow the grid by 5 mm so it starts clear of the jaws
             self.params["grid_half_y"] = PARAMS["open_half_gap"] - PARAMS["finger_half"] - 0.005
         self.sim_time = 0.0
         self.fps = self.params["fps"]
@@ -156,11 +156,11 @@ class Example:
 
         newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.model)
 
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts over the whole surface of the grid; tightening the friction smoothing
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts over the whole surface of the grid; tightening the friction smoothing
             # band from 1e-2 to 1e-3 m/s keeps the pinched edges from creeping out over long holds (12 s / 720 frames)
-            self.solver = newton.solvers.SolverIPC(
-                self.model, newton.solvers.SolverIPC.Config(contact_friction_epsilon=1.0e-3)
+            self.solver = newton.solvers.SolverUIPC(
+                self.model, newton.solvers.SolverUIPC.Config(contact_friction_epsilon=1.0e-3)
             )
             self.collision_pipeline = None
         else:
@@ -350,8 +350,8 @@ class Example:
 
     def capture(self):
         self.graph = None
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             return
         if self.model.device.is_cpu or not wp.config.verify_cuda:
             with wp.ScopedCapture(device=self.model.device) as capture:
@@ -394,7 +394,7 @@ class Example:
     def create_parser():
         parser = newton.examples.create_parser()
         parser.add_argument(
-            "--solver", choices=["vbd", "ipc"], default="vbd", help="Solver for the gripper and the cloth."
+            "--solver", choices=["vbd", "uipc"], default="vbd", help="Solver for the gripper and the cloth."
         )
         parser.set_defaults(num_frames=PARAMS["num_frames"])
         parser.add_argument(

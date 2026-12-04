@@ -15,7 +15,7 @@ import numpy as np
 import warp as wp
 
 import newton
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, add_function_test, get_test_devices, requires
 
 
@@ -324,14 +324,14 @@ for device in devices:
         if device.is_cuda:
             add_function_test(
                 TestParentForce,
-                f"{name}_ipc",
+                f"{name}_uipc",
                 test_fn,
                 devices=[device],
-                solver_fn=requires("uipc_warp")(newton.solvers.SolverIPC),
+                solver_fn=requires("uipc_warp")(newton.solvers.SolverUIPC),
             )
 
 
-# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+# SolverUIPC's cases above that are expected to fail, per configuration of its options: newton/tests/uipc/expected_failures.py
 mark_expected_failures(__name__)
 
 if __name__ == "__main__":

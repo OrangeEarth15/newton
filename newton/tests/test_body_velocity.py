@@ -710,8 +710,8 @@ solvers = {
         False,
         1e-4,  # Tighter tolerance - directly integrates CoM velocity
     ),
-    "ipc": (
-        requires("uipc_warp")(newton.solvers.SolverIPC),
+    "uipc": (
+        requires("uipc_warp")(newton.solvers.SolverUIPC),
         False,
         1e-4,
     ),
@@ -741,7 +741,7 @@ for device in devices:
     for solver_name, (solver_fn, uses_gen_coords, tolerance) in solvers.items():
         if device.is_cuda and solver_name == "mujoco_cpu":
             continue
-        if device.is_cpu and solver_name == "ipc":
+        if device.is_cpu and solver_name == "uipc":
             continue
 
         add_function_test(

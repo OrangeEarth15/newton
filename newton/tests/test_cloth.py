@@ -864,8 +864,8 @@ class ClothSim:
             )
         elif self.solver_name == "semi_implicit":
             self.solver = newton.solvers.SolverSemiImplicit(self.model)
-        elif self.solver_name == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_name == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             raise ValueError("Unsupported solver type: " + self.solver_name)
 
@@ -1240,7 +1240,7 @@ tests_to_run = {
         test_cloth_stitching,
     ],
     # enable_tri_contact is a SemiImplicit attribute
-    "ipc": [
+    "uipc": [
         test_cloth_free_fall,
         test_cloth_sagging,
         test_cloth_bending,
@@ -1255,8 +1255,8 @@ tests_to_run = {
 }
 
 for solver, tests in tests_to_run.items():
-    # SolverIPC runs on CUDA devices only and needs libuipc-warp
-    solver_devices = [d for d in devices if d.is_cuda] if solver == "ipc" else devices
+    # SolverUIPC runs on CUDA devices only and needs libuipc-warp
+    solver_devices = [d for d in devices if d.is_cuda] if solver == "uipc" else devices
     for test in tests:
         add_function_test(
             TestCloth,
@@ -1264,7 +1264,7 @@ for solver, tests in tests_to_run.items():
             partial(test, solver=solver),
             devices=solver_devices,
             check_output=False,
-            requires=("uipc_warp",) if solver == "ipc" else (),
+            requires=("uipc_warp",) if solver == "uipc" else (),
         )
 
 

@@ -247,7 +247,7 @@ class Example:
 
     def _configure_dahl_attributes(self) -> None:
         # Dahl friction acts on rod joints only: leave the other joints (the cantilevers' roots) at 0, which
-        # SolverIPC requires and SolverVBD does not read
+        # SolverUIPC requires and SolverVBD does not read
         rod = self.model.joint_type.numpy() == int(newton.JointType.ROD)
         eps_max = np.zeros(self.model.joint_count, dtype=np.float32)
         tau = np.where(rod, 1.0, 0.0).astype(np.float32)

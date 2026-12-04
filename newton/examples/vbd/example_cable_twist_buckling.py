@@ -26,7 +26,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cable_twist_buckling`
-- `python -m newton.examples cable_twist_buckling --solver ipc`
+- `python -m newton.examples cable_twist_buckling --solver uipc`
 """
 
 import math
@@ -197,11 +197,11 @@ class Example:
         self.model = builder.finalize()
         contact_history = self.contact_mode == "alm-history"
         contact_matching = "latest" if contact_history else "disabled"
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts; its rod always collides with itself
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts; its rod always collides with itself
             self.collision_pipeline = None
             self.contacts = None
-            self.solver = newton.solvers.SolverIPC(self.model)
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.collision_pipeline = newton.CollisionPipeline(self.model, contact_matching=contact_matching)
             self.contacts = self.collision_pipeline.contacts()
@@ -345,8 +345,8 @@ class Example:
             self.state_0, self.state_1 = self.state_1, self.state_0
 
     def capture(self) -> None:
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver.device.is_cuda and self.solver_type != "ipc" and self.sim_substeps % 2 == 0:
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver.device.is_cuda and self.solver_type != "uipc" and self.sim_substeps % 2 == 0:
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -590,7 +590,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cable dynamics solver.")
+    parser.add_argument("--solver", choices=["vbd", "uipc"], default="vbd", help="Cable dynamics solver.")
     parser.set_defaults(num_frames=int(Example.FPS * Example.TOTAL_TIME))
     viewer, args = newton.examples.init(parser)
     newton.examples.run(Example(viewer, args), args)

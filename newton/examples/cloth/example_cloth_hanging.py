@@ -17,7 +17,7 @@ Runs:
 - `python -m newton.examples cloth_hanging --width 128 --height 16 --solver style3d`
 - `python -m newton.examples cloth_hanging --width 128 --height 16 --solver xpbd`
 - `python -m newton.examples cloth_hanging --width 128 --height 16 --solver vbd`
-- `python -m newton.examples cloth_hanging --width 128 --height 16 --solver ipc`
+- `python -m newton.examples cloth_hanging --width 128 --height 16 --solver uipc`
 """
 
 import warp as wp
@@ -106,7 +106,7 @@ class Example:
                 "spring_kd": 1.0e0,
             }
 
-        else:  # self.solver_type in ("vbd", "ipc")
+        else:  # self.solver_type in ("vbd", "uipc")
             solver_params = {
                 "tri_ke": 1.0e3,
                 "tri_ka": 1.0e3,
@@ -138,8 +138,8 @@ class Example:
                 model=self.model,
                 iterations=self.iterations,
             )
-        elif self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:  # self.solver_type == "vbd"
             self.solver = newton.solvers.SolverVBD(
                 model=self.model,
@@ -153,8 +153,8 @@ class Example:
         self.state_1 = self.model.state()
         self.control = self.model.control()
 
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts
             self.collision_pipeline = None
             self.contacts = None
         else:
@@ -170,8 +170,8 @@ class Example:
         if self.solver_type == "style3d" and wp.get_device().is_cpu:
             self.graph = None
             return
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         with wp.ScopedCapture() as capture:
@@ -231,7 +231,7 @@ class Example:
             "--solver",
             help="Type of solver",
             type=str,
-            choices=["semi_implicit", "style3d", "xpbd", "vbd", "ipc"],
+            choices=["semi_implicit", "style3d", "xpbd", "vbd", "uipc"],
             default="vbd",
         )
         parser.add_argument("--width", type=int, default=64, help="Cloth resolution in x.")

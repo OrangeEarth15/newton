@@ -25,7 +25,7 @@ import warp as wp
 import newton
 from newton._src.geometry.types import GeoType
 from newton._src.utils import is_graph_capture_allocation_enabled
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, requires
 
 _cuda_available = wp.is_cuda_available()
@@ -1140,14 +1140,14 @@ class TestTrianglePreconditioning(unittest.TestCase):
         self.assertFalse(np.any(np.isnan(s0.joint_q.numpy())), "Capsule on large mesh: NaN in joint_q")
 
 
-@unittest.skipUnless(_cuda_available, "SolverIPC runs on CUDA devices only")
+@unittest.skipUnless(_cuda_available, "SolverUIPC runs on CUDA devices only")
 @requires("uipc_warp")
-class TestTerrainSimulationIPC(unittest.TestCase):
-    """The simulations above with SolverIPC, which triangulates the shapes and finds its own contacts.
+class TestTerrainSimulationUIPC(unittest.TestCase):
+    """The simulations above with SolverUIPC, which triangulates the shapes and finds its own contacts.
 
     IPC keeps every surface apart, so beyond running without NaN the shape must rest above the terrain. The starts of
     ``test_sim_shape_stuck_behind_mesh_no_nan`` and ``test_sphere_below_heightfield_no_nan`` put the shape into the
-    terrain, a start SolverIPC refuses (docs/solvers/ipc.rst > "The start"), so they have no SolverIPC variant.
+    terrain, a start SolverUIPC refuses (docs/solvers/uipc.rst > "The start"), so they have no SolverUIPC variant.
     """
 
     def _run(self, terrain, shape_type, shape_pos, shape_scale, frames=100, substeps=5, dt=0.005, vz=0.0):
@@ -1167,7 +1167,7 @@ class TestTerrainSimulationIPC(unittest.TestCase):
         else:
             builder.add_shape_capsule(body, radius=shape_scale[0], half_height=shape_scale[1])
         model = builder.finalize()
-        solver = newton.solvers.SolverIPC(model)
+        solver = newton.solvers.SolverUIPC(model)
         s0, s1, ctrl = model.state(), model.state(), model.control()
         newton.eval_fk(model, s0.joint_q, s0.joint_qd, s0)
         if vz:

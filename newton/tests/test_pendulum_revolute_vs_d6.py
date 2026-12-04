@@ -23,11 +23,11 @@ class TestPendulumRevoluteVsD6(unittest.TestCase):
         self._check_pendulums(make_solver)
 
     @requires("pxr.Usd", "uipc_warp")
-    def test_pendulum_revolute_vs_d6_ipc(self):
-        # the bodies have no collision shapes, so SolverIPC has no contact to find
+    def test_pendulum_revolute_vs_d6_uipc(self):
+        # the bodies have no collision shapes, so SolverUIPC has no contact to find
         if not wp.get_device().is_cuda:
-            self.skipTest("SolverIPC runs on CUDA devices only")
-        self._check_pendulums(newton.solvers.SolverIPC)
+            self.skipTest("SolverUIPC runs on CUDA devices only")
+        self._check_pendulums(newton.solvers.SolverUIPC)
 
     def _check_pendulums(self, make_solver):
         # Load the USD file

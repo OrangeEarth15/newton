@@ -15,8 +15,8 @@ Runs:
   - 2 cartpole setups appear.
 - `python -m newton.examples robot_cartpole --world-count 100`
   - 100 cartpole setups appear.
-- `python -m newton.examples robot_cartpole --solver ipc --world-count 2`
-  - 2 cartpole setups appear, simulated with SolverIPC.
+- `python -m newton.examples robot_cartpole --solver uipc --world-count 2`
+  - 2 cartpole setups appear, simulated with SolverUIPC.
 """
 
 import numpy as np
@@ -81,8 +81,8 @@ class Example:
             solver_config.scc.max_alternating_iterations = 8
             solver_config.scc.bilateral_solve_interval = 8
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
-        elif self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.solver = newton.solvers.SolverMuJoCo(self.model)
         # self.solver = newton.solvers.SolverSemiImplicit(self.model, joint_attach_ke=1600.0, joint_attach_kd=20.0)
@@ -113,8 +113,8 @@ class Example:
 
     def capture(self):
         self.graph = None
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             return
         with wp.ScopedCapture() as capture:
             self.simulate()
@@ -148,9 +148,9 @@ class Example:
         self.viewer.end_frame()
 
     def test_final(self):
-        # SolverIPC holds the joints with penalties and sums with floating-point atomics: the motion leaves the
+        # SolverUIPC holds the joints with penalties and sums with floating-point atomics: the motion leaves the
         # plane of the joints by rounding, a few 1e-6 m/s over 100 frames
-        constrained_atol = 1.0e-5 if self.solver_type == "ipc" else 1.0e-6
+        constrained_atol = 1.0e-5 if self.solver_type == "uipc" else 1.0e-6
         num_bodies_per_world = self.model.body_count // self.world_count
         newton.examples.test_body_state(
             self.model,
@@ -237,7 +237,7 @@ class Example:
     def create_parser():
         parser = newton.examples.create_parser()
         newton.examples.add_world_count_arg(parser)
-        parser.add_argument("--solver", choices=["mujoco", "kamino", "ipc"], default="mujoco")
+        parser.add_argument("--solver", choices=["mujoco", "kamino", "uipc"], default="mujoco")
         parser.set_defaults(world_count=100)
         return parser
 

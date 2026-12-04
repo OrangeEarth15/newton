@@ -15,7 +15,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cable_pile`
-- `python -m newton.examples cable_pile --solver ipc`
+- `python -m newton.examples cable_pile --solver uipc`
 """
 
 import math
@@ -46,8 +46,8 @@ class Example:
         self.fps = 60
         self.frame_dt = 1.0 / self.fps
         self.sim_time = 0.0
-        # Kamino and SolverIPC take larger implicit steps; SolverIPC steps eagerly, without a graph
-        self.sim_substeps = 2 if self.solver_type in ("kamino", "ipc") else 10
+        # Kamino and SolverUIPC take larger implicit steps; SolverUIPC steps eagerly, without a graph
+        self.sim_substeps = 2 if self.solver_type in ("kamino", "uipc") else 10
         self.sim_iterations = 5
         self.sim_dt = self.frame_dt / self.sim_substeps
 
@@ -169,8 +169,8 @@ class Example:
         builder.color()
 
         self.model = builder.finalize()
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts
             self.collision_pipeline = None
             self.contacts = None
         else:
@@ -178,8 +178,8 @@ class Example:
             self.collision_pipeline = newton.CollisionPipeline(self.model, contact_matching="sticky")
             self.contacts = self.collision_pipeline.contacts()
 
-        if self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        if self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         elif self.solver_type == "kamino":
             config = newton.solvers.SolverKamino.Config.from_model(self.model, dynamics_solver="lox")
             config.use_collision_detector = False
@@ -204,8 +204,8 @@ class Example:
 
     def capture(self):
         """Capture simulation loop into a graph for optimal performance."""
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         with wp.ScopedCapture() as cap:
@@ -281,6 +281,6 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "kamino", "ipc"], default="vbd", help="Cable dynamics solver.")
+    parser.add_argument("--solver", choices=["vbd", "kamino", "uipc"], default="vbd", help="Cable dynamics solver.")
     viewer, args = newton.examples.init(parser)
     newton.examples.run(Example(viewer, args), args)

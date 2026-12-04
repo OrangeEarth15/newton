@@ -606,13 +606,13 @@ solvers = {
     # "semi_implicit": lambda model: newton.solvers.SolverSemiImplicit(model, angular_damping=0.0),
     "kamino": newton.solvers.SolverKamino,
     "steel": _steel,
-    "ipc": requires("uipc_warp")(newton.solvers.SolverIPC),
+    "uipc": requires("uipc_warp")(newton.solvers.SolverUIPC),
 }
 for device in devices:
     for solver_name, solver_fn in solvers.items():
         if device.is_cuda and solver_name == "mujoco_cpu":
             continue
-        if device.is_cpu and solver_name == "ipc":
+        if device.is_cpu and solver_name == "uipc":
             continue
 
         if "mujoco" in solver_name:
@@ -674,8 +674,8 @@ for device in devices:
             target_kd=500.0,
         )
 
-        # SolverIPC drives a ball joint's rotation vector toward that of the target quaternion, as SolverMuJoCo does
-        if solver_name in ("mujoco_cpu", "mujoco_warp", "ipc"):
+        # SolverUIPC drives a ball joint's rotation vector toward that of the target quaternion, as SolverMuJoCo does
+        if solver_name in ("mujoco_cpu", "mujoco_warp", "uipc"):
             # The target quaternion must be converted to axis-angle before
             # being fed to MuJoCo position actuators on a ball joint.
             for axis_name, axis_angle, quat in (

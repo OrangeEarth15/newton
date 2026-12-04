@@ -814,7 +814,7 @@ devices = get_test_devices()
 solvers_particles = {
     "xpbd": SolverXPBD,
     "semi_implicit": SolverSemiImplicit,
-    "ipc": requires("uipc_warp")(newton.solvers.SolverIPC),
+    "uipc": requires("uipc_warp")(newton.solvers.SolverUIPC),
 }
 
 solvers_bodies = {
@@ -823,14 +823,14 @@ solvers_bodies = {
     "mujoco_cpu": requires(*MUJOCO_MODULES)(lambda model: newton.solvers.SolverMuJoCo(model, use_mujoco_cpu=True)),
     "mujoco_warp": requires(*MUJOCO_MODULES)(lambda model: newton.solvers.SolverMuJoCo(model, use_mujoco_cpu=False)),
     "kamino": SolverKamino,
-    "ipc": requires("uipc_warp")(newton.solvers.SolverIPC),
+    "uipc": requires("uipc_warp")(newton.solvers.SolverUIPC),
 }
 
 solvers_global_particles = {
     "xpbd": SolverXPBD,
     "semi_implicit": SolverSemiImplicit,
     "vbd": SolverVBD,
-    "ipc": requires("uipc_warp")(newton.solvers.SolverIPC),
+    "uipc": requires("uipc_warp")(newton.solvers.SolverUIPC),
 }
 
 solvers_global_bodies = {
@@ -838,14 +838,14 @@ solvers_global_bodies = {
     "semi_implicit": SolverSemiImplicit,
     "vbd": SolverVBD,
     "kamino": SolverKamino,
-    "ipc": requires("uipc_warp")(newton.solvers.SolverIPC),
+    "uipc": requires("uipc_warp")(newton.solvers.SolverUIPC),
 }
 
 # Add tests for each device and solver combination
 for device in devices:
     # Particle tests (MuJoCo doesn't support pure particle simulation)
     for solver_name, solver_fn in solvers_particles.items():
-        if device.is_cpu and solver_name == "ipc":
+        if device.is_cpu and solver_name == "uipc":
             continue
         add_function_test(
             TestRuntimeGravity,
@@ -860,7 +860,7 @@ for device in devices:
         # Skip CPU MuJoCo on CUDA devices
         if device.is_cuda and solver_name == "mujoco_cpu":
             continue
-        if device.is_cpu and solver_name == "ipc":
+        if device.is_cpu and solver_name == "uipc":
             continue
         add_function_test(
             TestRuntimeGravity,
@@ -889,7 +889,7 @@ for device in devices:
 
     # Per-world gravity tests (MuJoCo Warp tested separately - CUDA only)
     for solver_name, solver_fn in solvers_particles.items():
-        if device.is_cpu and solver_name == "ipc":
+        if device.is_cpu and solver_name == "uipc":
             continue
         add_function_test(
             TestRuntimeGravity,
@@ -907,7 +907,7 @@ for device in devices:
     )
 
     for solver_name, solver_fn in solvers_global_particles.items():
-        if device.is_cpu and solver_name == "ipc":
+        if device.is_cpu and solver_name == "uipc":
             continue
         add_function_test(
             TestRuntimeGravity,
@@ -918,7 +918,7 @@ for device in devices:
         )
 
     for solver_name, solver_fn in solvers_global_bodies.items():
-        if device.is_cpu and solver_name == "ipc":
+        if device.is_cpu and solver_name == "uipc":
             continue
         add_function_test(
             TestRuntimeGravity,

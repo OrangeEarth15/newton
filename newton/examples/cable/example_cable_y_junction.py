@@ -14,7 +14,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cable_y_junction`
-- `python -m newton.examples cable_y_junction --solver ipc`
+- `python -m newton.examples cable_y_junction --solver uipc`
 """
 
 from __future__ import annotations
@@ -128,14 +128,14 @@ class Example:
         self.model = builder.finalize(device=sim_device)
         self.model.set_gravity((0.0, 0.0, float(getattr(args, "gravity_z", -9.81))))
 
-        # SolverIPC finds its own contacts
-        self.collision_pipeline = None if self.solver_type == "ipc" else newton.CollisionPipeline(self.model)
+        # SolverUIPC finds its own contacts
+        self.collision_pipeline = None if self.solver_type == "uipc" else newton.CollisionPipeline(self.model)
         if self.solver_type == "kamino":
             config = newton.solvers.SolverKamino.Config.from_model(self.model, dynamics_solver=self.kamino_backend)
             config.use_collision_detector = False
             self.solver = newton.solvers.SolverKamino(self.model, config=config)
-        elif self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.solver = newton.solvers.SolverVBD(
                 self.model,
@@ -162,8 +162,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         with wp.ScopedCapture() as capture:
@@ -249,7 +249,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "kamino", "ipc"], default="vbd", help="Cable dynamics solver.")
+    parser.add_argument("--solver", choices=["vbd", "kamino", "uipc"], default="vbd", help="Cable dynamics solver.")
     parser.add_argument(
         "--kamino-backend", choices=["lox", "scc"], default="lox", help="Kamino dynamics solver backend."
     )

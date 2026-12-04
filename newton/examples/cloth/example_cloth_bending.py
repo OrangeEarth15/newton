@@ -13,7 +13,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cloth_bending`
-- `python -m newton.examples cloth_bending --solver ipc`
+- `python -m newton.examples cloth_bending --solver uipc`
 """
 
 import numpy as np
@@ -82,13 +82,12 @@ class Example:
         self.model.soft_contact_kd = contact_kd
         self.model.soft_contact_mu = contact_mu
 
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts. Its contact has no damping of its own: "material" damps it with the
-            # shapes' and particles' kd, as Newton's other solvers do (the cloth would otherwise roll away on landing)
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts. Leave contact_damping at None: the model's soft_contact_kd = 100 on
+            # this 0.166 kg sheet creates heavy bidirectional normal drag at landing that slows tipping into the stable
+            # 4-corner rest state.
             self.collision_pipeline = None
-            self.solver = newton.solvers.SolverIPC(
-                self.model, newton.solvers.SolverIPC.Config(contact_damping="material")
-            )
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             # The solver owns the collision pipeline: it runs rigid and particle-shape
             # detection itself at every step and writes soft self-contact results into
@@ -117,8 +116,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         with wp.ScopedCapture() as capture:
@@ -187,7 +186,7 @@ class Example:
 if __name__ == "__main__":
     # Parse arguments and initialize viewer
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cloth solver.")
+    parser.add_argument("--solver", choices=["vbd", "uipc"], default="vbd", help="Cloth solver.")
     viewer, args = newton.examples.init(parser)
 
     # Create viewer and run

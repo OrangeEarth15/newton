@@ -322,8 +322,8 @@ add_function_test(
 
 
 @requires("git", "pxr.Usd", "uipc_warp")
-class TestAnymalResetIPC(unittest.TestCase):
-    """Reset ANYmal D under SolverIPC and verify post-reset state matches the initial rollout."""
+class TestAnymalResetUIPC(unittest.TestCase):
+    """Reset ANYmal D under SolverUIPC and verify post-reset state matches the initial rollout."""
 
 
 def _quat_close(test: unittest.TestCase, got: np.ndarray, expected: np.ndarray, atol: float, msg: str) -> None:
@@ -332,7 +332,7 @@ def _quat_close(test: unittest.TestCase, got: np.ndarray, expected: np.ndarray, 
     np.testing.assert_allclose(got * signs, expected, rtol=0.0, atol=atol, err_msg=msg)
 
 
-def test_reset_functionality_ipc(test: TestAnymalResetIPC, device):
+def test_reset_functionality_uipc(test: TestAnymalResetUIPC, device):
     with wp.ScopedDevice(device):
         builder = newton.ModelBuilder(up_axis=newton.Axis.Z)
         builder.default_joint_cfg = newton.ModelBuilder.JointDofConfig(
@@ -367,7 +367,7 @@ def test_reset_functionality_ipc(test: TestAnymalResetIPC, device):
             builder.joint_target_kd[i] = 0
 
         model = builder.finalize(device=device)
-        solver = newton.solvers.SolverIPC(model)
+        solver = newton.solvers.SolverUIPC(model)
         observables = solver.observables(kinds={solver.ObservableKind.STATUS})
 
         state_0 = model.state()
@@ -443,9 +443,9 @@ def test_reset_functionality_ipc(test: TestAnymalResetIPC, device):
 
 
 add_function_test(
-    TestAnymalResetIPC,
-    "test_reset_functionality_ipc",
-    test_reset_functionality_ipc,
+    TestAnymalResetUIPC,
+    "test_reset_functionality_uipc",
+    test_reset_functionality_uipc,
     devices=get_cuda_test_devices(),
     check_output=False,
 )

@@ -21,7 +21,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cloth_poker_cards`
-- `python -m newton.examples cloth_poker_cards --solver ipc`
+- `python -m newton.examples cloth_poker_cards --solver uipc`
 """
 
 import numpy as np
@@ -209,9 +209,13 @@ class Example:
         self.model.soft_contact_mu = 0.3  # Friction coefficient
 
         # Create the solver (VBD with self-contact enabled)
-        if self.solver_type == "ipc":
-            # The cards start card_spacing_z apart: SolverIPC's default barrier distance d_hat stays below that gap
-            self.solver = newton.solvers.SolverIPC(self.model)
+        if self.solver_type == "uipc":
+            # The cards start card_spacing_z apart: SolverUIPC's default barrier distance d_hat stays below that gap.
+            # Enable material contact damping so the authored cube, ground, sphere, and soft_contact_kd values damp
+            # landing impacts as in VBD.
+            self.solver = newton.solvers.SolverUIPC(
+                self.model, newton.solvers.SolverUIPC.Config(contact_damping="material")
+            )
         else:
             self.solver = newton.solvers.SolverVBD(
                 model=self.model,
@@ -232,8 +236,8 @@ class Example:
         # Track sphere position for kinematic animation
         self.sphere_current_x = self.sphere_start_x
 
-        # Create collision pipeline for ground and cube contact (SolverIPC finds its own contacts)
-        if self.solver_type == "ipc":
+        # Create collision pipeline for ground and cube contact (SolverUIPC finds its own contacts)
+        if self.solver_type == "uipc":
             self.collision_pipeline = None
             self.contacts = None
         else:
@@ -327,7 +331,7 @@ class Example:
 if __name__ == "__main__":
     # Create parser with base arguments
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cloth solver.")
+    parser.add_argument("--solver", choices=["vbd", "uipc"], default="vbd", help="Cloth solver.")
 
     # Parse arguments and initialize viewer
     viewer, args = newton.examples.init(parser)

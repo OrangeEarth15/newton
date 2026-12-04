@@ -25,14 +25,14 @@ Success criteria:
 - The above-threshold dynamic sweep develops a visible out-of-plane writhe response.
 - Rings remain finite and connected; neither the post-buckling shape nor amplitude is required to
   vary monotonically with stiffness.
-- With SolverIPC, whose contact keeps a ring from passing through itself, a buckled ring folds
+- With SolverUIPC, whose contact keeps a ring from passing through itself, a buckled ring folds
   into a nearly flat figure-eight: its coplanarity stays small while its writhe carries most of
-  the imposed turn. The IPC run therefore judges the writhe itself: every clearly supercritical
+  the imposed turn. The UIPC run therefore judges the writhe itself: every clearly supercritical
   ring ends with |Wr| above one half.
 
 Runs:
 - `python -m newton.examples cable_michell_threshold`
-- `python -m newton.examples cable_michell_threshold --solver ipc`
+- `python -m newton.examples cable_michell_threshold --solver uipc`
 """
 
 import math
@@ -101,14 +101,14 @@ class Example:
     TWIST_TO_BEND_RATIOS = (1.5, 2.2, 2.7, 3.0, 3.3, 4.2, 6.0)
     CLEARLY_SUPERCRITICAL_FACTOR = 1.35
     CASE_SPACING = 1.05
-    # The rings of neighbouring cases overlap at CASE_SPACING, which only a solver without contact allows: SolverIPC
+    # The rings of neighbouring cases overlap at CASE_SPACING, which only a solver without contact allows: SolverUIPC
     # refuses surfaces that start crossed, so its rings are spaced apart
-    IPC_CASE_SPACING = 1.25
+    UIPC_CASE_SPACING = 1.25
     SEED_AMPLITUDE = 1.0e-3
     STABLE_COPLANARITY_MAX = 5.0e-3
     WRITHE_COPLANARITY_MIN = 5.0e-2
     # the imposed turn is one: |Wr| above one half means most of it has left the twist for the writhe
-    IPC_WRITHE_MIN = 0.5
+    UIPC_WRITHE_MIN = 0.5
 
     FPS = 60
     RUN_TIME = 6.0
@@ -129,7 +129,7 @@ class Example:
 
         builder = newton.ModelBuilder(gravity=(0.0, 0.0, 0.0))
         self.cases = []
-        spacing = self.IPC_CASE_SPACING if self.solver_type == "ipc" else self.CASE_SPACING
+        spacing = self.UIPC_CASE_SPACING if self.solver_type == "uipc" else self.CASE_SPACING
         x_offsets = self._case_offsets(len(self.TWIST_TO_BEND_RATIOS), spacing)
         for twist_to_bend, x_offset in zip(self.TWIST_TO_BEND_RATIOS, x_offsets, strict=True):
             twist_stiffness = self.BEND_STIFFNESS * float(twist_to_bend)
@@ -173,8 +173,8 @@ class Example:
 
         builder.color()
         self.model = builder.finalize()
-        if self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        if self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.solver = newton.solvers.SolverVBD(self.model, iterations=self.sim_iterations)
         self.state_0 = self.model.state()
@@ -350,8 +350,8 @@ class Example:
             self.state_0, self.state_1 = self.state_1, self.state_0
 
     def capture(self) -> None:
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver.device.is_cuda and self.solver_type != "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver.device.is_cuda and self.solver_type != "uipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -445,14 +445,14 @@ class Example:
         assert max_stable_coplanarity < self.STABLE_COPLANARITY_MAX, (
             f"clearly subcritical rings lost planarity: {metrics}"
         )
-        if self.solver_type == "ipc":
+        if self.solver_type == "uipc":
             unbuckled = {
                 label: row["writhe"]
                 for label, row in metrics.items()
-                if row["expected"] == "writhe" and abs(float(row["writhe"])) <= self.IPC_WRITHE_MIN
+                if row["expected"] == "writhe" and abs(float(row["writhe"])) <= self.UIPC_WRITHE_MIN
             }
             assert not unbuckled, (
-                f"clearly supercritical rings did not writhe (|Wr| <= {self.IPC_WRITHE_MIN}): {metrics}"
+                f"clearly supercritical rings did not writhe (|Wr| <= {self.UIPC_WRITHE_MIN}): {metrics}"
             )
             return
         assert max_above_threshold_coplanarity > self.WRITHE_COPLANARITY_MIN, (
@@ -465,7 +465,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cable dynamics solver.")
+    parser.add_argument("--solver", choices=["vbd", "uipc"], default="vbd", help="Cable dynamics solver.")
     parser.set_defaults(num_frames=int(Example.FPS * Example.RUN_TIME))
     viewer, args = newton.examples.init(parser)
     newton.examples.run(Example(viewer, args), args)

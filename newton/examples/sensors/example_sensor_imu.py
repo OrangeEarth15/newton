@@ -13,7 +13,7 @@ Success criteria:
 Runs:
 - `python -m newton.examples sensor_imu`
 - `python -m newton.examples sensor_imu --solver kamino`
-- `python -m newton.examples sensor_imu --solver ipc`
+- `python -m newton.examples sensor_imu --solver uipc`
 """
 
 import numpy as np
@@ -60,7 +60,7 @@ class Example:
 
         self.viewer = viewer
         self.solver_type = getattr(args, "solver", "mujoco")
-        if self.solver_type in ("kamino", "ipc"):
+        if self.solver_type in ("kamino", "uipc"):
             self.sim_substeps = 2
             self.sim_dt = self.frame_dt / self.sim_substeps
 
@@ -131,8 +131,8 @@ class Example:
             solver_config.integrator = "moreau"
             solver_config.scc.max_alternating_iterations = 8
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
-        elif self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.solver = newton.solvers.SolverMuJoCo(self.model, njmax=100)
 
@@ -141,7 +141,7 @@ class Example:
         self.control = self.model.control()
         self.collision_pipeline = newton.CollisionPipeline(
             self.model,
-            rigid_contact_max=self.solver.get_max_contact_count() if self.solver_type in {"mujoco", "ipc"} else None,
+            rigid_contact_max=self.solver.get_max_contact_count() if self.solver_type in {"mujoco", "uipc"} else None,
             soft_contact_max=0,
         )
         self.contacts = self.collision_pipeline.contacts()
@@ -163,8 +163,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         with wp.ScopedCapture() as capture:
@@ -231,7 +231,7 @@ class Example:
 if __name__ == "__main__":
     # Parse arguments and initialize viewer
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["mujoco", "kamino", "ipc"], default="mujoco")
+    parser.add_argument("--solver", choices=["mujoco", "kamino", "uipc"], default="mujoco")
     viewer, args = newton.examples.init(parser)
 
     # Create viewer and run

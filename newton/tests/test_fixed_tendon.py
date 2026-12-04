@@ -9,7 +9,7 @@ import warp as wp
 import newton
 from newton._src.utils import is_graph_capture_allocation_enabled
 from newton.solvers import SolverMuJoCo
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, requires
 
 
@@ -339,9 +339,9 @@ _LIMIT_MJCF = """<?xml version="1.0" ?>
 
 
 @requires("uipc_warp")
-@unittest.skipUnless(wp.is_cuda_available(), "SolverIPC runs on CUDA devices only")
-class TestFixedTendonIPC(unittest.TestCase):
-    """The fixed-tendon length and limit tests above run with SolverIPC on the same two-world models."""
+@unittest.skipUnless(wp.is_cuda_available(), "SolverUIPC runs on CUDA devices only")
+class TestFixedTendonUIPC(unittest.TestCase):
+    """The fixed-tendon length and limit tests above run with SolverUIPC on the same two-world models."""
 
     @staticmethod
     def _build_two_world_model(mjcf: str):
@@ -352,7 +352,7 @@ class TestFixedTendonIPC(unittest.TestCase):
             builder.add_world(individual_builder)
         return builder.finalize()
 
-    def test_single_fixed_tendon_length_behaviour_ipc(self):
+    def test_single_fixed_tendon_length_behaviour_uipc(self):
         """Test that tendon spring and damping bring the tendon length to its rest length."""
         model = self._build_two_world_model(_LENGTH_MJCF)
         state_in = model.state()
@@ -360,7 +360,7 @@ class TestFixedTendonIPC(unittest.TestCase):
         control = model.control()
         state_in.joint_q.assign([0.5, 0.0, 0.5, 0.0])
         newton.eval_fk(model, state_in.joint_q, state_in.joint_qd, state_in)
-        solver = newton.solvers.SolverIPC(model)
+        solver = newton.solvers.SolverUIPC(model)
 
         dt = 0.02
         for _ in range(200):
@@ -379,7 +379,7 @@ class TestFixedTendonIPC(unittest.TestCase):
         self.assertAlmostEqual(q2, q0, places=3, msg=f"Expected joint_q[2]: {q0}, Measured q2: {q2}")
         self.assertAlmostEqual(q3, q1, places=3, msg=f"Expected joint_q[3]: {q1}, Measured q3: {q3}")
 
-    def _run_limit_behavior_ipc(self, mode: TestMujocoFixedTendon.LimitBreachType):
+    def _run_limit_behavior_uipc(self, mode: TestMujocoFixedTendon.LimitBreachType):
         lower_limit = -1.0
         upper_limit = 1.0
         joint_start_positions = [0.0, 0.0, 0.0, 0.0]
@@ -405,7 +405,7 @@ class TestFixedTendonIPC(unittest.TestCase):
         state_in.joint_q.assign(joint_start_positions)
         state_in.joint_qd.assign(joint_start_velocities)
         newton.eval_fk(model, state_in.joint_q, state_in.joint_qd, state_in)
-        solver = newton.solvers.SolverIPC(model)
+        solver = newton.solvers.SolverUIPC(model)
 
         dt = 0.02
         for _ in range(20):
@@ -422,17 +422,17 @@ class TestFixedTendonIPC(unittest.TestCase):
         self.assertAlmostEqual(q2, q0, places=3, msg=f"Expected joint_q[2]: {q0}, Measured q2: {q2}")
         self.assertAlmostEqual(q3, q1, places=3, msg=f"Expected joint_q[3]: {q1}, Measured q3: {q3}")
 
-    def test_upper_tendon_limit_breach_from_above_ipc(self):
-        self._run_limit_behavior_ipc(TestMujocoFixedTendon.LimitBreachType.UPPER_LIMIT_FROM_ABOVE)
+    def test_upper_tendon_limit_breach_from_above_uipc(self):
+        self._run_limit_behavior_uipc(TestMujocoFixedTendon.LimitBreachType.UPPER_LIMIT_FROM_ABOVE)
 
-    def test_upper_tendon_limit_breach_from_below_ipc(self):
-        self._run_limit_behavior_ipc(TestMujocoFixedTendon.LimitBreachType.UPPER_LIMIT_FROM_BELOW)
+    def test_upper_tendon_limit_breach_from_below_uipc(self):
+        self._run_limit_behavior_uipc(TestMujocoFixedTendon.LimitBreachType.UPPER_LIMIT_FROM_BELOW)
 
-    def test_lower_tendon_limit_breach_from_below_ipc(self):
-        self._run_limit_behavior_ipc(TestMujocoFixedTendon.LimitBreachType.LOWER_LIMIT_FROM_BELOW)
+    def test_lower_tendon_limit_breach_from_below_uipc(self):
+        self._run_limit_behavior_uipc(TestMujocoFixedTendon.LimitBreachType.LOWER_LIMIT_FROM_BELOW)
 
-    def test_lower_tendon_limit_breach_from_above_ipc(self):
-        self._run_limit_behavior_ipc(TestMujocoFixedTendon.LimitBreachType.LOWER_LIMIT_FROM_ABOVE)
+    def test_lower_tendon_limit_breach_from_above_uipc(self):
+        self._run_limit_behavior_uipc(TestMujocoFixedTendon.LimitBreachType.LOWER_LIMIT_FROM_ABOVE)
 
 
 mark_expected_failures(__name__)

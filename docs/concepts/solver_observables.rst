@@ -109,7 +109,7 @@ observable storage smaller than their configured export capacity.
 With ``use_mujoco_cpu=True``, ``nconmax`` bounds contact export, not simulation;
 excess contacts are omitted with a warning.
 
-:class:`~newton.solvers.SolverIPC` always detects its own contacts and is such a
+:class:`~newton.solvers.SolverUIPC` always detects its own contacts and is such a
 native backend: with ``CONTACT_F`` requested, a step writes one row per contact
 term of its incremental potential with a force (a barrier term or a friction
 term), rigid rows between shapes and soft rows between a particle, edge or face
@@ -122,7 +122,7 @@ particle features (cloth self-contact) has no row. Size the buffer with
 ``soft_contact_max=solver.get_max_soft_contact_count()``, a worst case. A smaller
 buffer is accepted: the rows past its capacity are dropped and the counts report
 every row, as the collision pipeline's do. Points are in the body frames of the
-step's output state. See :ref:`ipc-contact-output`.
+step's output state. See :ref:`uipc-contact-output`.
 
 A solver advertises available entries through
 :attr:`~newton.solvers.SolverBase.supported_observables` and rejects an
@@ -143,26 +143,26 @@ Standard observables
      - Rigid-body center-of-mass spatial accelerations in the world frame
      - :class:`~newton.solvers.SolverMuJoCo`,
        :class:`~newton.solvers.SolverKamino`, and
-       :class:`~newton.solvers.SolverIPC`
+       :class:`~newton.solvers.SolverUIPC`
    * - ``BODY_PARENT_F`` / ``observables.body_parent_f``
      - Incoming parent-joint wrenches on rigid bodies
      - :class:`~newton.solvers.SolverMuJoCo`,
        :class:`~newton.solvers.SolverFeatherstone`,
        :class:`~newton.solvers.SolverSteel`,
        :class:`~newton.solvers.SolverXPBD`, and
-       :class:`~newton.solvers.SolverIPC`
+       :class:`~newton.solvers.SolverUIPC`
    * - ``CONTACT_F`` / ``observables.contact_f``
      - Contact spatial forces in the row layout of the step's contacts
      - :class:`~newton.solvers.SolverMuJoCo`,
        :class:`~newton.solvers.SolverXPBD`, :class:`~newton.solvers.SolverVBD`,
        :class:`~newton.solvers.SolverKamino`, :class:`~newton.solvers.SolverSteel`, and
-       :class:`~newton.solvers.SolverIPC`
+       :class:`~newton.solvers.SolverUIPC`
    * - ``SOLVER_RESIDUAL`` / ``observables.solver_residual``
      - Per-world convergence residual of the step; see :ref:`solver_residual_observable`
-     - :class:`~newton.solvers.SolverIPC`, :class:`~newton.solvers.SolverKamino`, and
+     - :class:`~newton.solvers.SolverUIPC`, :class:`~newton.solvers.SolverKamino`, and
        :class:`~newton.solvers.SolverVBD`
 
-:class:`~newton.solvers.SolverKamino` and :class:`~newton.solvers.SolverIPC`
+:class:`~newton.solvers.SolverKamino` and :class:`~newton.solvers.SolverUIPC`
 compute acceleration as the discrete step-average
 ``(body_qd_out - body_qd_in) / dt``. Across an impact, this includes
 the velocity impulse divided by ``dt``. MuJoCo computes ``BODY_QDD`` and
@@ -183,12 +183,12 @@ inertia, without joint armature, so a dynamic joint's projected wrench is its ge
 ``armature * qdd``. :class:`~newton.solvers.SolverFeatherstone` reports the start-of-step inverse
 dynamics at zero joint acceleration instead.
 
-:class:`~newton.solvers.SolverIPC` reports the force of the parent joint's terms at the end of the
+:class:`~newton.solvers.SolverUIPC` reports the force of the parent joint's terms at the end of the
 step, with the ``joint_f`` it applies to the child. Its joints are penalty energies, not hard
 constraints, so this force is the body's momentum balance over the step, not a rigid joint's
 reaction: in the first steps after a body is released it also carries the body's elastic stretch,
 and a box hanging from a hinge loads it with 57% of its weight in the first step at the default
-body stiffness. See :ref:`ipc-body-observables`.
+body stiffness. See :ref:`uipc-body-observables`.
 
 :class:`~newton.solvers.SolverSteel` reports only the linear part of each rigid
 contact force; the torque part is zero. Contacts without solved rows, such as rows
@@ -307,11 +307,11 @@ bodies, including every entity of a model built without
 ``integrate_with_external_rigid_solver=True`` only particles contribute. VBD also
 records this value for every iteration; see :ref:`vbd_residual_history`.
 
-:class:`~newton.solvers.SolverIPC` reports the measure its Newton loop stops on:
+:class:`~newton.solvers.SolverUIPC` reports the measure its Newton loop stops on:
 the largest displacement of the last Newton direction over
 ``newton_velocity_tolerance * dt``, with the rows of an affine body's matrix scaled
 by ``newton_velocity_tolerance / newton_transrate_tolerance`` (fields of
-:class:`~newton.solvers.SolverIPC.Config`). It is dimensionless
+:class:`~newton.solvers.SolverUIPC.Config`). It is dimensionless
 and at most one when the loop ended on that test; with
 ``newton_semi_implicit=True`` the semi-implicit test may end the loop first, above
 one. A step that failed reports infinity. With
@@ -320,8 +320,8 @@ no such residual, and the solver does not offer the observable. Several worlds a
 independent by default: each world that holds unknowns reports the residual of its
 own Newton loop, and the global entry stays zero. With one world, or with
 ``separate_worlds=False``, everything is one system, and every world that owns
-particles or bodies reports the same value. ``SolverIPC.ObservableKind.STATUS``
-reports how the step ended as :class:`~newton.solvers.SolverIPC.StatusBits`, per
+particles or bodies reports the same value. ``SolverUIPC.ObservableKind.STATUS``
+reports how the step ended as :class:`~newton.solvers.SolverUIPC.StatusBits`, per
 world in the same way.
 
 Solver-specific observables

@@ -38,12 +38,12 @@ https://newton-physics.github.io/newton/stable/solvers/index.html.
 
    SolverBase
    SolverFeatherstone
-   SolverIPC
    SolverImplicitMPM
    SolverKamino
    SolverMuJoCo
    SolverSemiImplicit
    SolverSteel
    SolverStyle3D
+   SolverUIPC
    SolverVBD
    SolverXPBD

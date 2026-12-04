@@ -12,7 +12,7 @@ import warp as wp
 import newton
 from newton.solvers import SolverFeatherstone, SolverMuJoCo, SolverSemiImplicit, SolverSteel
 from newton.solvers.experimental.coupled import ModelView, SolverCoupled
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import (
     MUJOCO_MODULES,
     add_function_test,
@@ -730,68 +730,68 @@ add_function_test(
     devices=get_cuda_test_devices(),
 )
 
-# SolverIPC: CUDA devices only. Its drives, springs and damping are exact for implicit Euler: taken at the end of the
+# SolverUIPC: CUDA devices only. Its drives, springs and damping are exact for implicit Euler: taken at the end of the
 # step, they differ from the explicit forces of these one-step checks by (k dt + c) dt / m of the step's velocity
 # change, 5e-4 for the damping of 0.5 below, past the checks' 1e-6. Its checks expect implicit Euler's velocity
-# (docs/solvers/ipc.rst > "Joints", Drives, springs and damping).
-_ipc = requires("uipc_warp")(newton.solvers.SolverIPC)
+# (docs/solvers/uipc.rst > "Joints", Drives, springs and damping).
+_uipc = requires("uipc_warp")(newton.solvers.SolverUIPC)
 add_function_test(
     TestJointSpringDynamics,
-    "test_imported_spring_force_ipc",
+    "test_imported_spring_force_uipc",
     _check_imported_spring_force,
     devices=get_cuda_test_devices(),
-    solver_fn=_ipc,
+    solver_fn=_uipc,
 )
 for _joint_type in ("revolute", "prismatic"):
     add_function_test(
         TestJointSpringDynamics,
-        f"test_passive_spring_preload_and_drive_{_joint_type}_ipc",
+        f"test_passive_spring_preload_and_drive_{_joint_type}_uipc",
         _check_passive_spring_preload_and_drive,
         devices=get_cuda_test_devices(),
-        solver_fn=_ipc,
+        solver_fn=_uipc,
         joint_type=_joint_type,
         outside=False,
         implicit=True,
     )
     add_function_test(
         TestJointSpringDynamics,
-        f"test_passive_spring_preload_and_drive_outside_limit_{_joint_type}_ipc",
+        f"test_passive_spring_preload_and_drive_outside_limit_{_joint_type}_uipc",
         _check_passive_spring_preload_and_drive,
         devices=get_cuda_test_devices(),
-        solver_fn=_ipc,
+        solver_fn=_uipc,
         joint_type=_joint_type,
         outside=True,
         implicit=True,
     )
     add_function_test(
         TestJointSpringDynamics,
-        f"test_spring_equilibrium_{_joint_type}_ipc",
+        f"test_spring_equilibrium_{_joint_type}_uipc",
         _check_spring_equilibrium,
         devices=get_cuda_test_devices(),
-        solver_fn=_ipc,
+        solver_fn=_uipc,
         joint_type=_joint_type,
     )
-# SolverIPC's velocity after the step is implicit Euler's within 4e-5 of itself here (the near-rigid affine body and the
+# SolverUIPC's velocity after the step is implicit Euler's within 4e-5 of itself here (the near-rigid affine body and the
 # solve's tolerances), and the spring's preload past a half turn and the quaternion's sign do not change it
 add_function_test(
     TestJointSpringDynamics,
-    "test_angular_spring_quaternion_sign_and_preload_ipc",
+    "test_angular_spring_quaternion_sign_and_preload_uipc",
     test_angular_spring_quaternion_sign_and_preload,
     devices=get_cuda_test_devices(),
-    solver_fn=_ipc,
+    solver_fn=_uipc,
     implicit_rtol=1.0e-4,
 )
 add_function_test(
     TestJointSpringDynamics,
-    "test_cuda_graph_runtime_updates_ipc",
+    "test_cuda_graph_runtime_updates_uipc",
     test_cuda_graph_runtime_updates,
     devices=get_cuda_test_devices(),
-    solver_classes=(_ipc,),
+    solver_classes=(_uipc,),
 )
 
 
-def _check_d6_springs_after_quaternion_joint_ipc(test, device):
-    """Index D6 rest coordinates correctly after a ball joint changes the coordinate offset, with SolverIPC: a D6 joint
+def _check_d6_springs_after_quaternion_joint_uipc(test, device):
+    """Index D6 rest coordinates correctly after a ball joint changes the coordinate offset, with SolverUIPC: a D6 joint
     of two linear and three angular axes, whose springs take the body at implicit Euler's rates (here the explicit
     step's to 2e-9: the springs' ``k dt^2 / m`` is 2e-6 of them)."""
     builder = newton.ModelBuilder(gravity=(0, 0, 0))
@@ -813,9 +813,9 @@ def _check_d6_springs_after_quaternion_joint_ipc(test, device):
     )
     builder.add_articulation([joint])
     model = builder.finalize(device=device)
-    solver = _ipc(
+    solver = _uipc(
         model,
-        newton.solvers.SolverIPC.Config(newton_velocity_tolerance=1e-9, newton_transrate_tolerance=1e-9),
+        newton.solvers.SolverUIPC.Config(newton_velocity_tolerance=1e-9, newton_transrate_tolerance=1e-9),
     )
     state, out = model.state(), model.state()
     newton.eval_fk(model, model.joint_q, model.joint_qd, state)
@@ -826,13 +826,13 @@ def _check_d6_springs_after_quaternion_joint_ipc(test, device):
 
 add_function_test(
     TestJointSpringDynamics,
-    "test_d6_springs_after_quaternion_joint_ipc",
-    _check_d6_springs_after_quaternion_joint_ipc,
+    "test_d6_springs_after_quaternion_joint_uipc",
+    _check_d6_springs_after_quaternion_joint_uipc,
     devices=get_cuda_test_devices(),
 )
 
 
-# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+# SolverUIPC's cases above that are expected to fail, per configuration of its options: newton/tests/uipc/expected_failures.py
 mark_expected_failures(__name__)
 
 if __name__ == "__main__":

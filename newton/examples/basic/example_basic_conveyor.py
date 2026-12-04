@@ -17,7 +17,7 @@ Runs:
 - `python -m newton.examples basic_conveyor --solver vbd --belt-speed 2.0`
 - `python -m newton.examples basic_conveyor`
 - `python -m newton.examples basic_conveyor --solver kamino`
-- `python -m newton.examples basic_conveyor --solver ipc`
+- `python -m newton.examples basic_conveyor --solver uipc`
 """
 
 import math
@@ -411,8 +411,8 @@ class Example:
             solver_config.scc.max_alternating_iterations = 1
             solver_config.scc.bilateral_solve_interval = 1
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
-        elif solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        elif solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.solver = newton.solvers.SolverXPBD(self.model)
 
@@ -427,8 +427,8 @@ class Example:
                 device=self.model.device,
                 requested_attributes=self.model.get_requested_contact_attributes(),
             )
-        elif solver_type == "ipc":
-            # SolverIPC finds its own contacts
+        elif solver_type == "uipc":
+            # SolverUIPC finds its own contacts
             self.collision_pipeline = None
             self.contacts = None
         else:
@@ -449,8 +449,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if wp.get_device().is_cuda and not wp.config.verify_cuda and self.solver_type != "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if wp.get_device().is_cuda and not wp.config.verify_cuda and self.solver_type != "uipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -535,7 +535,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--solver",
         type=str,
-        choices=["xpbd", "vbd", "kamino", "ipc"],
+        choices=["xpbd", "vbd", "kamino", "uipc"],
         default="xpbd",
         help="Solver backend to use.",
     )

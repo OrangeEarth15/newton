@@ -12,7 +12,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cloth_rollers`
-- `python -m newton.examples cloth_rollers --solver ipc`
+- `python -m newton.examples cloth_rollers --solver uipc`
 """
 
 import math
@@ -112,20 +112,28 @@ def rolled_cloth_mesh(
     outer_x = last_r * np.cos(last_theta)
     outer_y = last_r * np.sin(last_theta)
 
-    # Add extension rows if target is provided
+    # Add extension rows if target is provided, following a tangent-clearing quadratic Bezier so the
+    # extension leaves the outer spiral smoothly without intersecting the roll and meets the target cleanly.
     ext_rows = 0
     if target_x is not None and target_y is not None:
-        # Direction from outer edge to target
         dx = target_x - outer_x
         dy = target_y - outer_y
         dist = np.sqrt(dx * dx + dy * dy)
 
         if dist > 1.0:
+            prev_x, prev_y = verts[(nu - 2) * nv][0], verts[(nu - 2) * nv][1]
+            tx, ty = outer_x - prev_x, outer_y - prev_y
+            tnorm = np.sqrt(tx * tx + ty * ty)
+            arm = 0.45 * dist
+            ctrl_x = outer_x + (tx / tnorm) * arm if tnorm > 1e-8 else 0.5 * (outer_x + target_x)
+            ctrl_y = outer_y + (ty / tnorm) * arm if tnorm > 1e-8 else 0.5 * (outer_y + target_y)
+
             ext_rows = extension_segments
             for i in range(1, ext_rows + 1):
                 t = i / ext_rows
-                ext_x = outer_x + t * dx
-                ext_y = outer_y + t * dy
+                mt = 1.0 - t
+                ext_x = mt * mt * outer_x + 2.0 * mt * t * ctrl_x + t * t * target_x
+                ext_y = mt * mt * outer_y + 2.0 * mt * t * ctrl_y + t * t * target_y
 
                 for j in range(nv):
                     v = width * (j / (nv - 1) - 0.5)  # Center around z=0 for XZ plane symmetry
@@ -217,22 +225,22 @@ class Example:
         cloth_offset_z = self.cyl1_center[1]  # 7.4
 
         # Calculate target position for extension (cylinder 2's left side)
-        # in LOCAL coordinates (before 90° rotation around X)
+        # in LOCAL coordinates (before -90° rotation around X: (x, y, z) -> (x, z, -y) + pos)
         # World target: (cyl2_x - radius - offset, cyl2_z)
-        # Local coords: local_x = world_x - cloth_offset_x, local_y = world_z - cloth_offset_z
+        # Local coords: local_x = world_x - cloth_offset_x, local_y = -(world_z - cloth_offset_z)
         self_contact_radius = 0.40
         attach_offset = self.cloth_thickness + self_contact_radius
-        # SolverIPC's contact distance [cm] of the cloth and the rollers (contact_d_hat): its seam rests on roller 2 just
-        # outside it, in place of SolverVBD's self-contact radius, so that the cloth winding onto roller 2 passes over the
-        # seam rather than into its path
-        self.ipc_d_hat = 0.02
-        if self.solver_type == "ipc":
-            attach_offset = 1.2 * self.ipc_d_hat
+        # SolverUIPC's contact distance [cm] of the cloth and the rollers (contact_d_hat): its seam rests on roller 2
+        # just outside it, in place of SolverVBD's self-contact radius, so that the cloth winding onto roller 2 passes
+        # over the seam rather than into its path
+        self.uipc_d_hat = 0.02
+        if self.solver_type == "uipc":
+            attach_offset = 1.2 * self.uipc_d_hat
         target_world_x = self.cyl2_center[0] - self.cyl2_radius - attach_offset
         target_world_z = self.cyl2_center[1]
 
         target_local_x = target_world_x - cloth_offset_x
-        target_local_y = target_world_z - cloth_offset_z
+        target_local_y = -(target_world_z - cloth_offset_z)
 
         # Build model with zero gravity
         builder = newton.ModelBuilder(gravity=(0.0, 0.0, 0.0))
@@ -322,10 +330,10 @@ class Example:
             color=self.roller_colors,
         )
 
-        # Add ground plane: for show, SolverVBD steps without shape contacts here; SolverIPC, which finds every contact
+        # Add ground plane: for show, SolverVBD steps without shape contacts here; SolverUIPC, which finds every contact
         # itself, would collide the rollers' lower halves with it, so it does not collide there
         ground_cfg = None
-        if self.solver_type == "ipc":
+        if self.solver_type == "uipc":
             ground_cfg = newton.ModelBuilder.ShapeConfig(has_shape_collision=False, has_particle_collision=False)
         builder.add_ground_plane(height=-1.0, cfg=ground_cfg)
 
@@ -347,7 +355,7 @@ class Example:
         # This avoids penetration by placing cloth on the surface facing the spiral
         # Offset = cloth thickness + self_contact_radius to allow air gap
         positions = self.model.particle_q.numpy()
-        if self.solver_type != "ipc":
+        if self.solver_type != "uipc":
             attach_offset = self_contact_radius * 1.2
         left_x = self.cyl2_center[0] - self.cyl2_radius - attach_offset
         for idx in self.fixed_point_indices:
@@ -392,14 +400,15 @@ class Example:
         self.spin_duration = spin_duration  # seconds
 
         # Create solver
-        if self.solver_type == "ipc":
-            # SolverIPC's self contact of the cloth and the rollers, whose kinematic particles move toward the poses the
-            # rotation writes inside the step, so that friction carries the cloth. The scene is modeled in centimetres
-            # (viz_scale = 0.01, roller surface speeds 62-95 cm/s): use cm-scale contact_friction_epsilon=0.5 and
-            # contact_d_hat (ipc_d_hat, 0.02 cm, just below the 0.0208 cm gap at which the spiral starts from roller 1).
-            self.solver = newton.solvers.SolverIPC(
+        if self.solver_type == "uipc":
+            # SolverUIPC's self contact of the cloth and the rollers, whose kinematic particles move toward the poses
+            # the rotation writes inside the step, so that friction carries the cloth. The scene is modeled in
+            # centimetres (viz_scale = 0.01, roller surface speeds 62-95 cm/s): use cm-scale
+            # contact_friction_epsilon=0.5 and contact_d_hat (uipc_d_hat, 0.02 cm, just below the 0.0208 cm gap at
+            # which the spiral starts from roller 1).
+            self.solver = newton.solvers.SolverUIPC(
                 self.model,
-                newton.solvers.SolverIPC.Config(contact_d_hat=self.ipc_d_hat, contact_friction_epsilon=0.5),
+                newton.solvers.SolverUIPC.Config(contact_d_hat=self.uipc_d_hat, contact_friction_epsilon=0.5),
             )
         else:
             self.solver = newton.solvers.SolverVBD(
@@ -450,8 +459,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         with wp.ScopedCapture() as capture:
@@ -459,7 +468,7 @@ class Example:
         self.graph = capture.graph
 
     def simulate(self):
-        if self.solver_type != "ipc":
+        if self.solver_type != "uipc":
             self.solver.rebuild_bvh(self.state_0)
 
         for _ in range(self.sim_substeps):
@@ -568,7 +577,7 @@ class Example:
 
         # Ensure bbox hasn't exploded. Where roller 1 carries the spiral, its outer layer unwinds (up to ~94.9 cm/s)
         # faster than roller 2 winds the cloth (~62.2 cm/s), and in zero gravity the slack arches between the rollers
-        # (SolverIPC: bbox about 160 cm after 200 frames).
+        # (SolverUIPC: bbox about 160 cm after 200 frames).
         bbox_size = np.linalg.norm(np.max(cloth_q, axis=0) - np.min(cloth_q, axis=0))
         assert bbox_size < 200.0, f"Bbox exploded: size={bbox_size:.2f}"
 
@@ -576,7 +585,7 @@ class Example:
 if __name__ == "__main__":
     # Create parser with base arguments
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cloth solver.")
+    parser.add_argument("--solver", choices=["vbd", "uipc"], default="vbd", help="Cloth solver.")
 
     # Parse arguments and initialize viewer
     viewer, args = newton.examples.init(parser)

@@ -18,7 +18,7 @@ Runs:
   - Sixteen quadrupeds appear.
 - `python -m newton.examples basic_urdf`
 - `python -m newton.examples basic_urdf --solver kamino`
-- `python -m newton.examples basic_urdf --solver ipc --world-count 4`
+- `python -m newton.examples basic_urdf --solver uipc --world-count 4`
 """
 
 import numpy as np
@@ -119,9 +119,9 @@ class Example:
             solver_config.scc.max_alternating_iterations = 8
             solver_config.scc.use_schur_complement = True
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
-        elif self.solver_type == "ipc":
+        elif self.solver_type == "uipc":
             self.update_step_interval = 1
-            self.solver = newton.solvers.SolverIPC(self.model)
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.update_step_interval = 1
             self.solver = newton.solvers.SolverXPBD(self.model)
@@ -130,8 +130,8 @@ class Example:
         self.state_1 = self.model.state()
         self.control = self.model.control()
 
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts
             self.collision_pipeline = None
             self.contacts = None
         else:
@@ -152,8 +152,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         if (wp.get_device().is_cuda or self.solver_type != "kamino") and not wp.config.verify_cuda:
@@ -240,8 +240,8 @@ class Example:
             "--solver",
             type=str,
             default="xpbd",
-            choices=["vbd", "xpbd", "kamino", "ipc"],
-            help="Solver type: xpbd (default), vbd, kamino, or ipc",
+            choices=["vbd", "xpbd", "kamino", "uipc"],
+            help="Solver type: xpbd (default), vbd, kamino, or uipc",
         )
         return parser
 

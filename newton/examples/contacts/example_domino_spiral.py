@@ -13,7 +13,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples domino_spiral`
-- `python -m newton.examples domino_spiral --solver ipc`
+- `python -m newton.examples domino_spiral --solver uipc`
 """
 
 from __future__ import annotations
@@ -40,10 +40,10 @@ SUBSTEPS = {
     "mujoco": 10,
     "featherstone": 100,
     "kamino": 5,
-    "ipc": 4,
+    "uipc": 4,
 }
-SOLVER_CHOICES = ("xpbd", "vbd", "mujoco", "featherstone", "kamino", "ipc")
-NATIVE_CONTACT_SOLVERS = {"mujoco", "kamino", "ipc"}
+SOLVER_CHOICES = ("xpbd", "vbd", "mujoco", "featherstone", "kamino", "uipc")
+NATIVE_CONTACT_SOLVERS = {"mujoco", "kamino", "uipc"}
 
 
 def _rainbow_color(i: int, count: int) -> wp.vec3:
@@ -137,8 +137,8 @@ class Example:
             solver_config = newton.solvers.SolverKamino.Config.from_model(self.model)
             solver_config.use_collision_detector = True
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
-        elif self.solver_name == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_name == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             raise ValueError(f"Unknown solver: {self.solver_name}")
         self.state_0 = self.model.state()
@@ -151,8 +151,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if wp.get_device().is_cuda and self.solver_name != "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if wp.get_device().is_cuda and self.solver_name != "uipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph

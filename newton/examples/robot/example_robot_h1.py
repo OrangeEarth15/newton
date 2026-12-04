@@ -17,7 +17,7 @@ Runs:
 - `python -m newton.examples robot_h1 --world-count 16`
   - 16 H1 humanoid robots appear.
 - `python -m newton.examples robot_h1 --solver kamino`
-- `python -m newton.examples robot_h1 --solver ipc`
+- `python -m newton.examples robot_h1 --solver uipc`
 """
 
 import warp as wp
@@ -110,9 +110,9 @@ class Example:
             )
             solver_config.scc.use_schur_complement = True
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
-        elif self.solver_type == "ipc":
-            # SolverIPC finds its own contacts and writes them into the Contacts of its step (CONTACT_F)
-            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts and writes them into the Contacts of its step (CONTACT_F)
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.solver = newton.solvers.SolverMuJoCo(
                 self.model,
@@ -150,15 +150,15 @@ class Example:
 
     def capture(self):
         self.graph = None
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             return
         with wp.ScopedCapture() as capture:
             self.simulate()
         self.graph = capture.graph
 
     def simulate(self):
-        if not self.use_mujoco_contacts and self.solver_type != "ipc":
+        if not self.use_mujoco_contacts and self.solver_type != "uipc":
             self.collision_pipeline.collide(self.state_0, self.contacts)
         for substep in range(self.sim_substeps):
             self.state_0.clear_forces()
@@ -234,7 +234,7 @@ class Example:
         add_ldl_arguments(parser)
         newton.examples.add_world_count_arg(parser)
         newton.examples.add_mujoco_contacts_arg(parser)
-        parser.add_argument("--solver", choices=["mujoco", "kamino", "ipc"], default="mujoco")
+        parser.add_argument("--solver", choices=["mujoco", "kamino", "uipc"], default="mujoco")
         parser.add_argument(
             "--bilateral-solver-type",
             choices=("LDL", "LLTB", "LLTBRCM"),

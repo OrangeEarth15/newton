@@ -18,7 +18,7 @@ import newton
 from newton.selection import ArticulationView
 from newton.sensors import SensorContact
 from newton.solvers.experimental.coupled import SolverCoupled, SolverCoupledADMM
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import (
     MUJOCO_MODULES,
     add_function_test,
@@ -860,18 +860,18 @@ def test_native_solvers_follow_step_contacts(test, device):
 
 
 @requires("uipc_warp")
-def test_ipc_follows_step_contacts(test, device):
-    """Export SolverIPC's geometry and forces to the buffer each step uses. SolverIPC refuses a start inside the ground,
-    so the ball starts 5 mm above it, inside a d_hat of 1 cm that the case gives: SolverIPC's default d_hat stays below
+def test_uipc_follows_step_contacts(test, device):
+    """Export SolverUIPC's geometry and forces to the buffer each step uses. SolverUIPC refuses a start inside the ground,
+    so the ball starts 5 mm above it, inside a d_hat of 1 cm that the case gives: SolverUIPC's default d_hat stays below
     the gaps at which parts start, so that a ball 5 mm up would take its first steps with no contact. A given d_hat that
     a part starts inside warns, as it should here."""
 
     def make(model):
         with warnings.catch_warnings():
             warnings.filterwarnings(
-                "ignore", "SolverIPC: .* apart beyond their contact thickness, inside", newton.NewtonWarning
+                "ignore", "SolverUIPC: .* apart beyond their contact thickness, inside", newton.NewtonWarning
             )
-            return newton.solvers.SolverIPC(model, newton.solvers.SolverIPC.Config(contact_d_hat=0.01))
+            return newton.solvers.SolverUIPC(model, newton.solvers.SolverUIPC.Config(contact_d_hat=0.01))
 
     _test_follow_step_contacts(test, device, lambda model: ((True, lambda: make(model)),), height=0.105)
 
@@ -889,17 +889,17 @@ for _name, _func in (
     ("test_native_solvers_follow_step_contacts", test_native_solvers_follow_step_contacts),
 ):
     add_function_test(TestContactObservableOwnership, _name, _func, devices=devices)
-# SolverIPC writes one row per contact term of its barrier: a ball, its centre point with its radius as thickness, has
-# one with the ground, the one row of Newton's analytic sphere-plane contact ("Contact output" in docs/solvers/ipc.rst)
+# SolverUIPC writes one row per contact term of its barrier: a ball, its centre point with its radius as thickness, has
+# one with the ground, the one row of Newton's analytic sphere-plane contact ("Contact output" in docs/solvers/uipc.rst)
 add_function_test(
     TestContactObservableOwnership,
-    "test_native_solvers_follow_step_contacts_ipc",
-    test_ipc_follows_step_contacts,
+    "test_native_solvers_follow_step_contacts_uipc",
+    test_uipc_follows_step_contacts,
     devices=get_cuda_test_devices(),
 )
 
 
-# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+# SolverUIPC's cases above that are expected to fail, per configuration of its options: newton/tests/uipc/expected_failures.py
 mark_expected_failures(__name__)
 
 

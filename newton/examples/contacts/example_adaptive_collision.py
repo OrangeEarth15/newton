@@ -16,8 +16,8 @@ Runs:
 - `python -m newton.examples adaptive_collision --no-scheduler`
   - The capsule passes through the wall while the bricks remain nearly undisturbed, demonstrating
     the limitation of collision detection once per frame.
-- `python -m newton.examples adaptive_collision --solver ipc`
-  - SolverIPC's continuous collision detection stops the capsule at the wall in every step, without
+- `python -m newton.examples adaptive_collision --solver uipc`
+  - SolverUIPC's continuous collision detection stops the capsule at the wall in every step, without
     a scheduler, and the capsule disrupts the wall.
 """
 
@@ -49,7 +49,7 @@ PROJECTILE_SPEED = 100.0
 PROJECTILE_RADIUS = 0.1
 PROJECTILE_HALF_HEIGHT = 0.2
 PROJECTILE_DENSITY = 1200.0
-IPC_SUBSTEPS = 4
+UIPC_SUBSTEPS = 4
 
 BRICK_COLORS = (
     wp.vec3(0.56, 0.12, 0.07),
@@ -63,10 +63,10 @@ class Example:
     def __init__(self, viewer, args):
         self.viewer = viewer
         self.solver_type = getattr(args, "solver", "xpbd")
-        # SolverIPC sweeps every step with continuous collision detection, and needs no scheduler
-        self.use_scheduler = args.scheduler and self.solver_type != "ipc"
+        # SolverUIPC sweeps every step with continuous collision detection, and needs no scheduler
+        self.use_scheduler = args.scheduler and self.solver_type != "uipc"
         self.frame_dt = 1.0 / FPS
-        self.substeps = IPC_SUBSTEPS if self.solver_type == "ipc" else SUBSTEPS
+        self.substeps = UIPC_SUBSTEPS if self.solver_type == "uipc" else SUBSTEPS
         self.sim_dt = self.frame_dt / self.substeps
         self.sim_time = 0.0
 
@@ -151,12 +151,12 @@ class Example:
         self.viewer.set_camera(pos=wp.vec3(-4.5, -5.0, 2.7), pitch=-13.0, yaw=48.0)
         self.graph = None
 
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts; it steps eagerly: only an eager step grows its contact lists and
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts; it steps eagerly: only an eager step grows its contact lists and
             # raises when it fails
             self.collision_pipeline = None
             self.contacts = None
-            self.solver = newton.solvers.SolverIPC(self.model)
+            self.solver = newton.solvers.SolverUIPC(self.model)
             return
 
         self.collision_pipeline = newton.CollisionPipeline(
@@ -233,7 +233,7 @@ class Example:
         brick_positions = body_q[self.brick_bodies, :3]
         max_brick_displacement = float(np.linalg.norm(brick_positions - self.initial_brick_positions, axis=1).max())
         projectile_x = float(body_q[self.projectile_body, 0])
-        if self.use_scheduler or self.solver_type == "ipc":
+        if self.use_scheduler or self.solver_type == "uipc":
             assert max_brick_displacement > 0.2, (
                 f"The projectile did not disrupt the brick wall: {max_brick_displacement:.3f} m"
             )
@@ -252,7 +252,7 @@ class Example:
             default=True,
             help="Adapt collision-detection frequency to the projectile speed.",
         )
-        parser.add_argument("--solver", choices=["xpbd", "ipc"], default="xpbd", help="Solver for the bricks.")
+        parser.add_argument("--solver", choices=["xpbd", "uipc"], default="xpbd", help="Solver for the bricks.")
         return parser
 
 

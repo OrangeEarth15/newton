@@ -13,7 +13,7 @@ from newton import ModelFlags
 from newton._src.solvers.mujoco.constants import HINGE_CONNECT_HALF_SPAN
 from newton._src.solvers.mujoco.equality import _add_equality_constraint
 from newton.solvers import SolverMuJoCo
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import MUJOCO_MODULES, requires
 
 
@@ -388,16 +388,16 @@ class TestConnectConstraintJointMuJoCoWarp(TestConnectConstraintWithSimStepBase,
 
 
 @requires("uipc_warp")
-class TestConnectConstraintJointIPC(TestConnectConstraintWithSimStepBase, unittest.TestCase):
-    """The same CONNECT rows in SolverIPC, which holds a row linked to no joint by a spherical joint of its own
+class TestConnectConstraintJointUIPC(TestConnectConstraintWithSimStepBase, unittest.TestCase):
+    """The same CONNECT rows in SolverUIPC, which holds a row linked to no joint by a spherical joint of its own
     between the anchors of the reference pose. The checks of SolverMuJoCo's ``eq_data`` and ``qpos0`` are left out:
-    SolverIPC keeps neither, and does not read ``mujoco:dof_ref``."""
+    SolverUIPC keeps neither, and does not read ``mujoco:dof_ref``."""
 
-    # SolverIPC holds a joint's armature as a quadratic term of the step's energy: 1e12 kg m^2 beside bodies of 1 kg
+    # SolverUIPC holds a joint's armature as a quadratic term of the step's energy: 1e12 kg m^2 beside bodies of 1 kg
     # leaves the step's linear system too ill conditioned to solve once the CONNECT rows pull, and the step diverges
     # (a Newton ball loop joint in their place does the same). 1e3 holds the two joints as still, beside these bodies.
     _frozen_armature = 1000.0
-    # SolverIPC's joints are penalties, the CONNECT row's as stiff as the leaf joints'. The full start puts the anchors
+    # SolverUIPC's joints are penalties, the CONNECT row's as stiff as the leaf joints'. The full start puts the anchors
     # up to 6.6 m apart, 3.7 m from the leaf joints' axes: the pull tears revolute leaf joints, or leaves the bodies at
     # another local minimum of the anchors' distance, and 10 of the 60 CONNECT rows are still off, by up to 7.4 m,
     # after 2000 steps, where SolverMuJoCo solves the row as a constraint
@@ -409,13 +409,13 @@ class TestConnectConstraintJointIPC(TestConnectConstraintWithSimStepBase, unitte
     _places_after_perturbation = 2
 
     def test_connect_constraint_from_the_full_perturbation(self):
-        """The test from the full start, which SolverIPC's penalty joints do not bring back (the class's comment)."""
+        """The test from the full start, which SolverUIPC's penalty joints do not bring back (the class's comment)."""
         self._perturbation, self._steps, self._places_after_perturbation = 1.0, 250, 3
         self.test_connect_constraint()
 
     def setUp(self):
         if not wp.get_device().is_cuda:
-            self.skipTest("SolverIPC runs on CUDA devices only")
+            self.skipTest("SolverUIPC runs on CUDA devices only")
 
     def _num_worlds(self):
         return 2
@@ -427,7 +427,7 @@ class TestConnectConstraintJointIPC(TestConnectConstraintWithSimStepBase, unitte
         return False
 
     def _create_solver(self, model):
-        return newton.solvers.SolverIPC(model)
+        return newton.solvers.SolverUIPC(model)
 
 
 @requires(*MUJOCO_MODULES)
@@ -1279,13 +1279,13 @@ class TestConnectAnchorRefPoseMuJoCoWarp(TestConnectAnchorRefPoseBase, unittest.
 
 
 @requires("uipc_warp")
-class TestConnectAnchorRefPoseIPC(TestConnectAnchorRefPoseBase, unittest.TestCase):
-    """The same CONNECT row in SolverIPC, at the anchors of the reference pose; SolverMuJoCo's ``eq_data`` is not
+class TestConnectAnchorRefPoseUIPC(TestConnectAnchorRefPoseBase, unittest.TestCase):
+    """The same CONNECT row in SolverUIPC, at the anchors of the reference pose; SolverMuJoCo's ``eq_data`` is not
     checked."""
 
     def setUp(self):
         if not wp.get_device().is_cuda:
-            self.skipTest("SolverIPC runs on CUDA devices only")
+            self.skipTest("SolverUIPC runs on CUDA devices only")
 
     def _num_worlds(self):
         return 2
@@ -1297,7 +1297,7 @@ class TestConnectAnchorRefPoseIPC(TestConnectAnchorRefPoseBase, unittest.TestCas
         return False
 
     def _create_solver(self, model):
-        return newton.solvers.SolverIPC(model)
+        return newton.solvers.SolverUIPC(model)
 
 
 @requires(*MUJOCO_MODULES)
@@ -1318,7 +1318,7 @@ class TestConnectAnchorRefPoseMuJoCoCPU(TestConnectAnchorRefPoseBase, unittest.T
         )
 
 
-# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+# SolverUIPC's cases above that are expected to fail, per configuration of its options: newton/tests/uipc/expected_failures.py
 mark_expected_failures(__name__)
 
 

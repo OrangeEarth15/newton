@@ -18,13 +18,13 @@ Success criteria:
 - The Franka arm starts to move and fold the shirt properly.
 - The shirt should be folded in a reasonable state at the end of the demo.
 
-With ``--solver ipc``, SolverIPC simulates the shirt and its contact with the
+With ``--solver uipc``, SolverUIPC simulates the shirt and its contact with the
 arm, whose links are kinematic bodies that follow the arm's forward kinematics,
 with its contact distances and friction speed given in centimeters.
 
 Runs:
 - `python -m newton.examples cloth_franka`
-- `python -m newton.examples cloth_franka --solver ipc`
+- `python -m newton.examples cloth_franka --solver uipc`
 """
 
 from __future__ import annotations
@@ -136,8 +136,8 @@ class Example:
             franka = ModelBuilder()
             self.create_articulation(franka)
 
-            if self.solver_type == "ipc":
-                # SolverIPC simulates every body of its model, and Newton's kinematic bodies are roots: the arm's
+            if self.solver_type == "uipc":
+                # SolverUIPC simulates every body of its model, and Newton's kinematic bodies are roots: the arm's
                 # links are kinematic bodies of their own, which follow the forward kinematics of the arm alone
                 self.robot_model = franka.finalize(requires_grad=False)
                 self._add_kinematic_links(self.scene, franka, self.robot_model)
@@ -175,8 +175,8 @@ class Example:
 
         if self.add_cloth:
             # The shirt mesh reaches 20.12 cm below its origin, crossing the table (top at z = 20 cm) at z = 30 cm;
-            # SolverIPC requires a non-penetrating start, so start it just clear of the table
-            shirt_z = 40.3 if self.solver_type == "ipc" else 30.0
+            # SolverUIPC requires a non-penetrating start, so start it just clear of the table
+            shirt_z = 40.3 if self.solver_type == "uipc" else 30.0
             self.scene.add_cloth_mesh(
                 vertices=vertices,
                 indices=mesh_indices,
@@ -228,8 +228,8 @@ class Example:
 
         self.control = self.model.control()
 
-        if self.solver_type == "ipc":
-            self._set_up_ipc()
+        if self.solver_type == "uipc":
+            self._set_up_uipc()
             return
 
         # Explicit collision pipeline for cloth-body contacts with custom margin
@@ -311,17 +311,17 @@ class Example:
         if self.add_cloth:
             self.capture()
 
-    def _set_up_ipc(self):
-        """SolverIPC for the shirt, in the model's centimeters: a barrier distance of 1 mm (below the shirt's initial
-        layer gap), friction smoothed below 1 cm/s and Newton's loop ended at 0.4 of that, SolverIPC's ratio, and the
+    def _set_up_uipc(self):
+        """SolverUIPC for the shirt, in the model's centimeters: a barrier distance of 1 mm (below the shirt's initial
+        layer gap), friction smoothed below 1 cm/s and Newton's loop ended at 0.4 of that, SolverUIPC's ratio, and the
         barrier stiffness from the model's masses and sizes. It finds its own contacts and steps eagerly: only an eager
         step grows its contact lists and raises when it fails."""
         self.sim_time = 0.0
         self.set_up_ik()
         self.model.edge_rest_angle.zero_()
-        self.solver = newton.solvers.SolverIPC(
+        self.solver = newton.solvers.SolverUIPC(
             self.model,
-            newton.solvers.SolverIPC.Config(
+            newton.solvers.SolverUIPC.Config(
                 contact_d_hat=0.1,
                 contact_kappa=None,
                 contact_friction_epsilon=1.0,
@@ -391,7 +391,7 @@ class Example:
 
     def _place_arm(self, state: newton.State) -> None:
         """Write the arm's pose and twist at ``robot_q`` and ``target_joint_qd`` into the kinematic links of
-        ``state``: SolverIPC moves them on at that twist over the step."""
+        ``state``: SolverUIPC moves them on at that twist over the step."""
         eval_fk(self.robot_model, self.robot_q, self.target_joint_qd, self.robot_state)
         count = self.robot_model.body_count
         wp.copy(state.body_q, self.robot_state.body_q, count=count)
@@ -556,8 +556,8 @@ class Example:
         else:
             self.simulate()
 
-    def simulate_ipc(self):
-        """A frame of SolverIPC: the IK target of the frame, then every substep the arm's links placed where its
+    def simulate_uipc(self):
+        """A frame of SolverUIPC: the IK target of the frame, then every substep the arm's links placed where its
         coordinates are, moving toward the target, and the step."""
         self.ik_solver.step(self.robot_q.reshape((1, -1)), self.ik_joint_q, iterations=self.ik_iters)
         wp.launch(
@@ -585,8 +585,8 @@ class Example:
             self.sim_time += self.sim_dt
 
     def simulate(self):
-        if self.solver_type == "ipc":
-            self.simulate_ipc()
+        if self.solver_type == "uipc":
+            self.simulate_uipc()
             return
         self.ik_solver.step(self.state_0.joint_q.reshape((1, -1)), self.ik_joint_q, iterations=self.ik_iters)
         wp.launch(
@@ -698,7 +698,7 @@ class Example:
 if __name__ == "__main__":
     # Parse arguments and initialize viewer
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cloth solver.")
+    parser.add_argument("--solver", choices=["vbd", "uipc"], default="vbd", help="Cloth solver.")
     parser.set_defaults(num_frames=3850)
     viewer, args = newton.examples.init(parser)
 

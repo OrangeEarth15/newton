@@ -16,7 +16,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples vbd_rigid_rigid_contact`
-- `python -m newton.examples vbd_rigid_rigid_contact --solver ipc`
+- `python -m newton.examples vbd_rigid_rigid_contact --solver uipc`
 """
 
 import os
@@ -200,8 +200,8 @@ def build_model(builder, params, seed=42):
 def setup_sim(builder, params, solver_type="vbd"):
     model = builder.finalize()
 
-    if solver_type == "ipc":
-        solver = newton.solvers.SolverIPC(model)
+    if solver_type == "uipc":
+        solver = newton.solvers.SolverUIPC(model)
     else:
         solver = newton.solvers.SolverVBD(
             model=model,
@@ -232,8 +232,8 @@ class Example:
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
         self.control = self.model.control()
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts
             self.collision_pipeline = None
             self.contacts = None
         else:
@@ -248,8 +248,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if wp.get_device().is_cuda and self.solver_type != "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if wp.get_device().is_cuda and self.solver_type != "uipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -305,7 +305,7 @@ class Example:
     def create_parser():
         parser = newton.examples.create_parser()
         parser.add_argument("--seed", type=int, default=42)
-        parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Solver for the rigid bodies.")
+        parser.add_argument("--solver", choices=["vbd", "uipc"], default="vbd", help="Solver for the rigid bodies.")
         parser.set_defaults(paused=True)
         return parser
 

@@ -16,7 +16,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples cable_twist`
-- `python -m newton.examples cable_twist --solver ipc`
+- `python -m newton.examples cable_twist --solver uipc`
 """
 
 import numpy as np
@@ -218,10 +218,10 @@ class Example:
         # Finalize model
         self.model = builder.finalize()
 
-        # SolverIPC finds its own contacts
-        self.collision_pipeline = None if self.solver_type == "ipc" else newton.CollisionPipeline(self.model)
-        if self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        # SolverUIPC finds its own contacts
+        self.collision_pipeline = None if self.solver_type == "uipc" else newton.CollisionPipeline(self.model)
+        if self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         elif self.solver_type == "kamino":
             config = newton.solvers.SolverKamino.Config.from_model(self.model, dynamics_solver="lox")
             config.use_collision_detector = False
@@ -258,8 +258,8 @@ class Example:
 
     def capture(self):
         """Capture simulation loop into a graph for optimal replay performance."""
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         with wp.ScopedCapture() as capture:
@@ -272,7 +272,7 @@ class Example:
             self.state_0.clear_forces()
 
             # Apply continuous spin to first capsules
-            if self.solver_type in ("vbd", "ipc"):
+            if self.solver_type in ("vbd", "uipc"):
                 wp.launch(
                     kernel=spin_first_capsules_kernel,
                     dim=self.kinematic_bodies.shape[0],
@@ -362,7 +362,7 @@ class Example:
 if __name__ == "__main__":
     # Parse arguments and initialize viewer
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "kamino", "ipc"], default="vbd", help="Cable dynamics solver.")
+    parser.add_argument("--solver", choices=["vbd", "kamino", "uipc"], default="vbd", help="Cable dynamics solver.")
     viewer, args = newton.examples.init(parser)
 
     # Create example and run

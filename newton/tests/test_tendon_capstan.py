@@ -29,19 +29,19 @@ from newton._src.solvers.xpbd.tendon_kernels import solve_tendon_slip, solve_ten
 from newton.examples.tendon.example_tendon_capstan_friction import Example as CapstanFrictionExample
 from newton.examples.tendon.example_tendon_mujoco_switch import Example as MujocoSwitchExample
 from newton.examples.tendon.utils import get_tendon_total_lengths
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import StdOutCapture, sanitize_identifier
 
-# ----------------------------------------------------------------------------------------------- SolverIPC variants
-# SolverIPC runs Newton's tendons as terms of its implicit step (docs/solvers/ipc.rst, "Newton's tendons"). The tests
+# ----------------------------------------------------------------------------------------------- SolverUIPC variants
+# SolverUIPC runs Newton's tendons as terms of its implicit step (docs/solvers/uipc.rst, "Newton's tendons"). The tests
 # below that are about the tendons' physics or their state, and not about how SolverXPBD or SolverVBD solve them, run
 # with it too: the loops over the tendon solvers take it on CUDA devices (``tendon_solvers``), and the tests whose runs
-# build SolverXPBD in a helper run again with SolverIPC in those helpers (``_with_ipc``). SolverIPC takes no D6 joint
+# build SolverXPBD in a helper run again with SolverUIPC in those helpers (``_with_uipc``). SolverUIPC takes no D6 joint
 # of the planar weights' axes: in those runs a weight hangs on a vertical slider (a D6 joint of the z axis), or on a
 # free joint where it also moves sideways, every force on it lying in the cable's plane.
 
 
-def _ipc_ready(device) -> bool:
+def _uipc_ready(device) -> bool:
     if not wp.get_device(device).is_cuda:
         return False
     try:
@@ -51,38 +51,38 @@ def _ipc_ready(device) -> bool:
     return True
 
 
-def ipc_solver(model, iterations=None, joint_linear_relaxation=None, **options):
-    """SolverIPC as the tests build Newton's other tendon solvers: it has no iteration count or relaxation (its Newton
+def uipc_solver(model, iterations=None, joint_linear_relaxation=None, **options):
+    """SolverUIPC as the tests build Newton's other tendon solvers: it has no iteration count or relaxation (its Newton
     loop ends on its tolerances) and no material sweeps (it has no material solve); it takes the activation
     tolerance. Its kinematic bodies jump to the poses the tests write, as SolverXPBD's and SolverVBD's: the tests take
-    them as guides no load moves, where SolverIPC's default would pull a kinematic body of mass toward its pose."""
+    them as guides no load moves, where SolverUIPC's default would pull a kinematic body of mass toward its pose."""
     del iterations, joint_linear_relaxation
     keep = {k: v for k, v in options.items() if k == "tendon_activation_tol"}
-    return newton.solvers.SolverIPC(model, newton.solvers.SolverIPC.Config(kinematic_motion="jump", **keep))
+    return newton.solvers.SolverUIPC(model, newton.solvers.SolverUIPC.Config(kinematic_motion="jump", **keep))
 
 
-ipc_solver.__name__ = "SolverIPC"
+uipc_solver.__name__ = "SolverUIPC"
 
 
 def tendon_solvers(device) -> tuple:
-    """The solvers of Newton's tendons on ``device``: SolverXPBD, SolverVBD, and SolverIPC on a CUDA device."""
+    """The solvers of Newton's tendons on ``device``: SolverXPBD, SolverVBD, and SolverUIPC on a CUDA device."""
     solvers = (newton.solvers.SolverXPBD, newton.solvers.SolverVBD)
-    return (*solvers, ipc_solver) if _ipc_ready(device) else solvers
+    return (*solvers, uipc_solver) if _uipc_ready(device) else solvers
 
 
 # the solver of the helpers' runs (None: SolverXPBD with each helper's settings) and the joints of their weights
-_RUNS = {"solver": None, "ipc_joints": False}
+_RUNS = {"solver": None, "uipc_joints": False}
 
 
 def _make_solver(model, **xpbd_options):
-    """The solver of a helper's run: SolverXPBD with ``xpbd_options``, or the solver ``_with_ipc`` sets."""
+    """The solver of a helper's run: SolverXPBD with ``xpbd_options``, or the solver ``_with_uipc`` sets."""
     if _RUNS["solver"] is None:
         return newton.solvers.SolverXPBD(model, **xpbd_options)
     return _RUNS["solver"](model, **xpbd_options)
 
 
 def _span_tension(solver, dt):
-    """The spans' tensions of the last step [N]: XPBD's multipliers over ``dt``, SolverIPC's spring and damper parts."""
+    """The spans' tensions of the last step [N]: XPBD's multipliers over ``dt``, SolverUIPC's spring and damper parts."""
     if isinstance(solver, newton.solvers.SolverXPBD):
         return -solver.tendon_segment_lambda.numpy() / dt
     return np.maximum(
@@ -90,17 +90,17 @@ def _span_tension(solver, dt):
     )
 
 
-def _with_ipc(test_fn):
-    """``test_fn`` run with SolverIPC in the helpers (and the weights on the joints SolverIPC takes)."""
+def _with_uipc(test_fn):
+    """``test_fn`` run with SolverUIPC in the helpers (and the weights on the joints SolverUIPC takes)."""
 
     def run(test, device):
-        if not _ipc_ready(device):
-            test.skipTest("SolverIPC needs a CUDA device and libuipc-warp")
-        _RUNS.update(solver=ipc_solver, ipc_joints=True)
+        if not _uipc_ready(device):
+            test.skipTest("SolverUIPC needs a CUDA device and libuipc-warp")
+        _RUNS.update(solver=uipc_solver, uipc_joints=True)
         try:
             test_fn(test, device)
         finally:
-            _RUNS.update(solver=None, ipc_joints=False)
+            _RUNS.update(solver=None, uipc_joints=False)
 
     return run
 
@@ -192,8 +192,8 @@ def _box_on_planar_joint(builder, pos, mass, half_extent, z_limits=None, vertica
         z_dof = dof(axis=Axis.Z, limit_lower=z_limits[0], limit_upper=z_limits[1])
     linear_axes = [z_dof] if vertical_only else [dof(axis=Axis.X), z_dof]
     angular_axes = [dof(axis=Axis.Y)]
-    if _RUNS["ipc_joints"]:
-        # a vertical slider, or a free joint (module comment, "SolverIPC variants")
+    if _RUNS["uipc_joints"]:
+        # a vertical slider, or a free joint (module comment, "SolverUIPC variants")
         angular_axes = [] if vertical_only else [dof(axis=a) for a in (Axis.X, Axis.Y, Axis.Z)]
         if not vertical_only:
             linear_axes = [dof(axis=Axis.X), dof(axis=Axis.Y), z_dof]
@@ -1751,7 +1751,7 @@ def _capstan_hysteresis_history(mu=0.2):
 
 
 def _run_mujoco_switch_example(num_frames=220):
-    args = None if _RUNS["solver"] is None else SimpleNamespace(solver="ipc")
+    args = None if _RUNS["solver"] is None else SimpleNamespace(solver="uipc")
     example = MujocoSwitchExample(None, args)
     for _ in range(num_frames):
         example.step()
@@ -2990,19 +2990,19 @@ def test_frictional_pinhole_mu_controls_slip_and_locking(test, device):
                 f"Mid mu should slip less than zero mu: {right_low:.5f} vs {right_mid:.5f}",
             )
         else:
-            # SolverIPC: the drop at mu = 0.1 against an independent reference of this scene as the SolverIPC variant
+            # SolverUIPC: the drop at mu = 0.1 against an independent reference of this scene as the SolverUIPC variant
             # builds it (the boxes, 1.728 kg of box and the links' 1 kg and 3 kg at their centres, on free joints): the
             # boxes' rigid motion in the cable's plane (x, z and the turn about y) under gravity and the cable's spans
             # (4e-7 m/N, 0.1 N s/m, materials their initial lengths), the cable sliding through the pinhole at every
             # step until Euler and Eytelwein's bound |T_2 - T_1| <= tanh(mu theta / 2) (T_1 + T_2) holds over its bend
             # theta, integrated by symplectic Euler at steps of 1e-6, 2e-6 and 4e-6 s, which agree to 1e-4 m: the
-            # heavy box drops 1.159 m in the 80 frames. SolverIPC drops it 1.163 m, SolverXPBD 1.051 m.
+            # heavy box drops 1.159 m in the 80 frames. SolverUIPC drops it 1.163 m, SolverXPBD 1.051 m.
             test.assertAlmostEqual(
                 right_mid / 1.159, 1.0, delta=0.01, msg=f"Mid-mu drop {right_mid:.5f} m, the reference's 1.159 m"
             )
             # The frictionless cable slips more, compared at 56 frames (0.93 s), before the light box reaches the
             # pinhole: from about 1.05 s it meets the pinhole's sphere, and the frictionless run's last frames are
-            # chaotic (at 80 frames the reference, which has no contact, has dropped 1.104 m, SolverIPC 1.245 m, under
+            # chaotic (at 80 frames the reference, which has no contact, has dropped 1.104 m, SolverUIPC 1.245 m, under
             # AL-IPC contact 0.726 m). At 56 frames the reference has dropped 1.143 m without friction and 0.607 m with.
             _, _, right_low_early = _pinhole_friction_metrics(mu=0.0, num_frames=56)
             _, _, right_mid_early = _pinhole_friction_metrics(mu=0.1, num_frames=56)
@@ -4802,7 +4802,7 @@ add_test(
     test_xpbd_spin_reaction_bounds_accumulated_impulse,
 )
 
-# SolverIPC: the tests of the tendons' physics, whose runs build SolverXPBD in a helper, with SolverIPC there
+# SolverUIPC: the tests of the tendons' physics, whose runs build SolverXPBD in a helper, with SolverUIPC there
 for _name, _fn in (
     ("pinhole_slip_atwood", test_pinhole_slip_atwood),
     ("frictional_pinhole_mu_controls_slip_and_locking", test_frictional_pinhole_mu_controls_slip_and_locking),
@@ -4821,15 +4821,15 @@ for _name, _fn in (
     ("mujoco_switch_optional_middle_capstan_activates", test_mujoco_switch_optional_middle_capstan_activates),
     ("mujoco_switch_preserves_active_route_segments", test_mujoco_switch_preserves_active_route_segments),
 ):
-    add_test(TestTendonCapstan, f"{_name}_ipc", cuda_devices, _with_ipc(_fn))
+    add_test(TestTendonCapstan, f"{_name}_uipc", cuda_devices, _with_uipc(_fn))
 
-# SolverIPC: the cases whose expectation is another solver's, expected to fail in newton/tests/ipc/expected_failures.py
+# SolverUIPC: the cases whose expectation is another solver's, expected to fail in newton/tests/uipc/expected_failures.py
 for _name, _fn in (
     ("frictionless_pinhole_equalizes_damped_tension", test_frictionless_pinhole_equalizes_damped_tension),
     ("tendon_damping_does_not_generate_compression", test_tendon_damping_does_not_generate_compression),
     ("pulley_inertia_limit_locks_cable_travel", test_pulley_inertia_limit_locks_cable_travel),
 ):
-    add_test(TestTendonCapstan, f"{_name}_ipc", cuda_devices, _with_ipc(_fn))
+    add_test(TestTendonCapstan, f"{_name}_uipc", cuda_devices, _with_uipc(_fn))
 
 mark_expected_failures(__name__)
 

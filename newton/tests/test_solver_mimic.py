@@ -8,7 +8,7 @@ import warp as wp
 
 import newton
 from newton._src.sim.joint_mimic import eval_joint_mimic_coordinate, eval_joint_mimic_velocity
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import add_function_test, get_cuda_test_devices, get_test_devices
 
 
@@ -109,15 +109,15 @@ def _test_solver_mimic(test, device, solver_name, vectorized_cases=(False, True)
                     iterations=4,
                 )
                 generalized = False
-            elif solver_name == "ipc":
-                solver = newton.solvers.SolverIPC(model)
+            elif solver_name == "uipc":
+                solver = newton.solvers.SolverUIPC(model)
                 generalized = False
             else:
                 raise ValueError(f"Unknown solver {solver_name}")
 
             # Penalty and Baumgarte-stabilized mimics converge over many steps.
-            step_count = 240 if solver_name in ("semi_implicit", "steel", "ipc") else 1
-            dt = 1.0 / 240.0 if solver_name in ("semi_implicit", "steel", "ipc") else 1.0 / 60.0
+            step_count = 240 if solver_name in ("semi_implicit", "steel", "uipc") else 1
+            dt = 1.0 / 240.0 if solver_name in ("semi_implicit", "steel", "uipc") else 1.0 / 60.0
             for _ in range(step_count):
                 solver.step(state_in, state_out, None, None, dt)
                 state_in, state_out = state_out, state_in
@@ -200,14 +200,14 @@ def test_vbd_mimic(test, device):
     _test_solver_mimic(test, device, "vbd")
 
 
-def test_ipc_mimic(test, device):
-    """Enforce the scalar mimic relationship in SolverIPC."""
-    _test_solver_mimic(test, device, "ipc", vectorized_cases=(False,))
+def test_uipc_mimic(test, device):
+    """Enforce the scalar mimic relationship in SolverUIPC."""
+    _test_solver_mimic(test, device, "uipc", vectorized_cases=(False,))
 
 
-def test_ipc_mimic_vectorized(test, device):
-    """Enforce the vectorized mimic relationship in SolverIPC."""
-    _test_solver_mimic(test, device, "ipc", vectorized_cases=(True,))
+def test_uipc_mimic_vectorized(test, device):
+    """Enforce the vectorized mimic relationship in SolverUIPC."""
+    _test_solver_mimic(test, device, "uipc", vectorized_cases=(True,))
 
 
 @wp.kernel
@@ -426,18 +426,18 @@ add_function_test(
 )
 add_function_test(TestSolverMimic, "test_steel_mimic", test_steel_mimic, devices=devices)
 add_function_test(
-    TestSolverMimic, "test_ipc_mimic", test_ipc_mimic, devices=get_cuda_test_devices(), requires=("uipc_warp",)
+    TestSolverMimic, "test_uipc_mimic", test_uipc_mimic, devices=get_cuda_test_devices(), requires=("uipc_warp",)
 )
 add_function_test(
     TestSolverMimic,
-    "test_ipc_mimic_vectorized",
-    test_ipc_mimic_vectorized,
+    "test_uipc_mimic_vectorized",
+    test_uipc_mimic_vectorized,
     devices=get_cuda_test_devices(),
     requires=("uipc_warp",),
 )
 
 
-# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+# SolverUIPC's cases above that are expected to fail, per configuration of its options: newton/tests/uipc/expected_failures.py
 mark_expected_failures(__name__)
 
 if __name__ == "__main__":

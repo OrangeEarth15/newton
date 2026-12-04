@@ -19,7 +19,7 @@ Runs:
 - `python -m newton.examples basic_joints --solver xpbd`
 - `python -m newton.examples basic_joints --solver vbd`
 - `python -m newton.examples basic_joints --solver kamino`
-- `python -m newton.examples basic_joints --solver ipc`
+- `python -m newton.examples basic_joints --solver uipc`
 """
 
 import warp as wp
@@ -218,8 +218,8 @@ class Example:
             solver_config.scc.bilateral_solve_interval = 5
             solver_config.scc.inequality_sweeps_per_iteration = 1
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
-        elif self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.solver = newton.solvers.SolverXPBD(self.model)
 
@@ -229,7 +229,7 @@ class Example:
 
         newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.state_0)
 
-        if self.solver_type in ("kamino", "ipc"):
+        if self.solver_type in ("kamino", "uipc"):
             self.collision_pipeline = None
             self.contacts = None
         else:
@@ -241,8 +241,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         with wp.ScopedCapture() as capture:
@@ -369,7 +369,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--solver",
         type=str,
-        choices=["xpbd", "vbd", "kamino", "ipc"],
+        choices=["xpbd", "vbd", "kamino", "uipc"],
         default="xpbd",
         help="Solver backend to use.",
     )

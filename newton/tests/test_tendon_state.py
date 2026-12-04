@@ -19,8 +19,8 @@ from newton.tests.test_tendon_capstan import (
     _loaded_route_arc_length,
     build_explicit_inactive_dynamic_route,
     build_kinematic_rolling_transport,
-    ipc_solver,
     tendon_solvers,
+    uipc_solver,
 )
 
 
@@ -87,9 +87,9 @@ class TestTendonState(unittest.TestCase):
                             advance = partial(wp.capture_launch, capture.graph)
                         for _ in range(16):
                             advance()
-                        # SolverXPBD's and SolverVBD's rolling transfer of the step (SolverIPC has none: its
+                        # SolverXPBD's and SolverVBD's rolling transfer of the step (SolverUIPC has none: its
                         # spans' lengths run from material point to material point)
-                        deltas = () if solver_type is ipc_solver else (
+                        deltas = () if solver_type is uipc_solver else (
                             solver.tendon_segment_rolling_delta_l, solver.tendon_segment_rolling_delta_r)  # fmt: skip
                         for delta in deltas:
                             np.testing.assert_allclose(
@@ -131,8 +131,8 @@ class TestTendonState(unittest.TestCase):
             builder.end_world()
             builder.color()
             for device in wp.get_devices():
-                # not SolverIPC: a tendon whose guides are all of the world has no term there, and its material
-                # stays as made (docs/solvers/ipc.rst, "Newton's tendons")
+                # not SolverUIPC: a tendon whose guides are all of the world has no term there, and its material
+                # stays as made (docs/solvers/uipc.rst, "Newton's tendons")
                 for solver_type in (newton.solvers.SolverXPBD, newton.solvers.SolverVBD):
                     with self.subTest(device=device, solver=solver_type.__name__, unused_body=unused_body):
                         model = builder.finalize(device=device)

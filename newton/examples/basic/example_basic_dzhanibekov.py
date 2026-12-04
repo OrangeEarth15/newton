@@ -18,7 +18,7 @@ Runs:
 - `python -m newton.examples basic_dzhanibekov --solver xpbd`
 - `python -m newton.examples basic_dzhanibekov --solver mujoco`
 - `python -m newton.examples basic_dzhanibekov --solver kamino`
-- `python -m newton.examples basic_dzhanibekov --solver ipc`
+- `python -m newton.examples basic_dzhanibekov --solver uipc`
 """
 
 import numpy as np
@@ -129,13 +129,13 @@ class Example:
             self.solver = newton.solvers.SolverKamino(self.model, config=solver_config)
             self.collision_pipeline = None
             self.contacts = None
-        elif self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
             self.collision_pipeline = None
             self.contacts = None
         else:
             raise ValueError(
-                f"Unknown solver type: {self.solver_type}. Choose from 'vbd', 'xpbd', 'mujoco', 'kamino', or 'ipc'."
+                f"Unknown solver type: {self.solver_type}. Choose from 'vbd', 'xpbd', 'mujoco', 'kamino', or 'uipc'."
             )
 
         self.state_0 = self.model.state()
@@ -157,8 +157,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if wp.get_device().is_cuda and self.solver_type != "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if wp.get_device().is_cuda and self.solver_type != "uipc":
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -224,8 +224,8 @@ if __name__ == "__main__":
         "--solver",
         type=str,
         default="vbd",
-        choices=["vbd", "xpbd", "mujoco", "kamino", "ipc"],
-        help="Solver type: vbd (default), xpbd, mujoco, kamino, or ipc.",
+        choices=["vbd", "xpbd", "mujoco", "kamino", "uipc"],
+        help="Solver type: vbd (default), xpbd, mujoco, kamino, or uipc.",
     )
     viewer, args = newton.examples.init(parser)
     newton.examples.run(Example(viewer, args), args)

@@ -11,7 +11,7 @@ from newton._src.core import quat_between_axes
 from newton._src.geometry.contact_data import ContactData, contact_passes_gap_check
 from newton._src.sim.collide import ContactWriterData, write_contact, write_contact_speculative
 from newton._src.solvers.semi_implicit.kernels_contact import eval_body_contact_forces
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import (
     MUJOCO_MODULES,
     add_function_test,
@@ -967,7 +967,7 @@ solvers = {
     "semi_implicit": newton.solvers.SolverSemiImplicit,
     "kamino": newton.solvers.SolverKamino,
     "steel": newton.solvers.SolverSteel,
-    "ipc": requires("uipc_warp")(newton.solvers.SolverIPC),
+    "uipc": requires("uipc_warp")(newton.solvers.SolverUIPC),
 }
 
 
@@ -1073,7 +1073,7 @@ add_function_test(
 
 for device in devices:
     for solver_name, solver_fn in solvers.items():
-        if device.is_cpu and solver_name in ("mujoco_warp", "ipc"):
+        if device.is_cpu and solver_name in ("mujoco_warp", "uipc"):
             continue
         if device.is_cuda and solver_name == "mujoco_cpu":
             continue
@@ -1113,9 +1113,9 @@ add_function_test(
 # Register box drop tests for MuJoCo and XPBD solvers
 for device in devices:
     for solver_name, solver_fn in solvers.items():
-        if solver_name not in ("mujoco_cpu", "mujoco_warp", "xpbd", "steel", "ipc"):
+        if solver_name not in ("mujoco_cpu", "mujoco_warp", "xpbd", "steel", "uipc"):
             continue
-        if device.is_cpu and solver_name in ("mujoco_warp", "ipc"):
+        if device.is_cpu and solver_name in ("mujoco_warp", "uipc"):
             continue
         if device.is_cuda and solver_name == "mujoco_cpu":
             continue
@@ -1126,16 +1126,16 @@ for device in devices:
             devices=[device],
             solver_fn=solver_fn,
         )
-    # SolverIPC with Newton's shape kd as its contact damping (contact_damping="material")
+    # SolverUIPC with Newton's shape kd as its contact damping (contact_damping="material")
     if device.is_cuda:
         add_function_test(
             TestRigidContact,
-            "test_box_drop_contact_damping_ipc",
+            "test_box_drop_contact_damping_uipc",
             test_box_drop,
             devices=[device],
             solver_fn=requires("uipc_warp")(
-                lambda model: newton.solvers.SolverIPC(
-                    model, newton.solvers.SolverIPC.Config(contact_damping="material")
+                lambda model: newton.solvers.SolverUIPC(
+                    model, newton.solvers.SolverUIPC.Config(contact_damping="material")
                 )
             ),
         )
@@ -1158,7 +1158,7 @@ for device in devices:
             solver_fn=solver_fn,
         )
 
-# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+# SolverUIPC's cases above that are expected to fail, per configuration of its options: newton/tests/uipc/expected_failures.py
 mark_expected_failures(__name__)
 
 if __name__ == "__main__":

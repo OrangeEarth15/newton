@@ -781,10 +781,10 @@ class TestImportUrdfBasic(unittest.TestCase):
         self._check_massless_fixed_root_drops(lambda model: newton.solvers.SolverXPBD(model, iterations=2))
 
     @requires("uipc_warp")
-    def test_floating_massless_fixed_root_urdf_opt_in_is_dynamic_ipc(self):
+    def test_floating_massless_fixed_root_urdf_opt_in_is_dynamic_uipc(self):
         if not wp.get_device().is_cuda:
-            self.skipTest("SolverIPC runs on CUDA devices only")
-        self._check_massless_fixed_root_drops(newton.solvers.SolverIPC)
+            self.skipTest("SolverUIPC runs on CUDA devices only")
+        self._check_massless_fixed_root_drops(newton.solvers.SolverUIPC)
 
     def _check_massless_fixed_root_drops(self, make_solver):
         dt = 1.0 / 60.0

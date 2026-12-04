@@ -18,7 +18,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples contacts_rj45_plug`
-- `python -m newton.examples contacts_rj45_plug --solver ipc`
+- `python -m newton.examples contacts_rj45_plug --solver uipc`
 """
 
 import dataclasses
@@ -370,9 +370,9 @@ class Example:
                 for conn_shape in connector_shapes:
                     builder.add_shape_collision_filter_pair(cable_shape, conn_shape)
 
-        if self.solver_type == "ipc":
+        if self.solver_type == "uipc":
             # The asset's cable coils through itself: where the coil passes closer than the cable's width, its
-            # capsules overlap at rest. VBD's penalty contact pushes them apart; SolverIPC needs surfaces apart at
+            # capsules overlap at rest. VBD's penalty contact pushes them apart; SolverUIPC needs surfaces apart at
             # the start of every step, so those segments are filtered, as the ones inside the plug are above.
             for i, j in _overlapping_segments(cable_points, 2.0 * CABLE_RADIUS):
                 for shape_i in builder.body_shapes[rod_bodies[i]]:
@@ -432,11 +432,11 @@ class Example:
         self.control = self.model.control()
         self._initial_body_q = self.state_0.body_q.numpy().copy()
 
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts; the plug moves on its D6 joint of three linear axes
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts; the plug moves on its D6 joint of three linear axes
             self.collision_pipeline = None
             self.contacts = None
-            self.solver = newton.solvers.SolverIPC(self.model)
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.collision_pipeline = newton.CollisionPipeline(self.model)
             self.contacts = self.collision_pipeline.contacts()
@@ -456,9 +456,9 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
         self.graph = None
-        if self.solver_type == "ipc":
+        if self.solver_type == "uipc":
             return
         with wp.ScopedCapture() as capture:
             self.simulate()
@@ -509,10 +509,10 @@ class Example:
             self.state_0, self.state_1 = self.state_1, self.state_0
 
             # Snap each capsule's +Z to the next capsule's start endpoint so
-            # collision/render geometry follows the deformed centerline. SolverIPC's
+            # collision/render geometry follows the deformed centerline. SolverUIPC's
             # rod joints keep the capsules aligned, and a rotation written between its
             # steps would be a jump of the capsule that can put it through another.
-            if self.solver_type == "ipc":
+            if self.solver_type == "uipc":
                 continue
             wp.launch(
                 kernel=_align_cable_orientations,
@@ -542,7 +542,7 @@ class Example:
 
         self.sim_time += self.frame_dt
 
-        if self.solver_type != "ipc":
+        if self.solver_type != "uipc":
             counts = self.solver.body_body_contact_counts.numpy()
             buf = self.solver.body_body_contact_buffer_pre_alloc
             overflow = np.where(counts > buf)[0]
@@ -583,7 +583,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--solver",
         type=str,
-        choices=["vbd", "ipc"],
+        choices=["vbd", "uipc"],
         default="vbd",
         help="Solver backend to use.",
     )

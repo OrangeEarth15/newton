@@ -179,16 +179,16 @@ if wp.is_cuda_available():
 add_test(TestTendonEquilibrium, "equal_weight_atwood", devices)
 
 
-def _ipc(test, model):
+def _uipc(test, model):
     try:
         import uipc_warp  # noqa: F401, PLC0415
     except ImportError:
-        test.skipTest("SolverIPC needs libuipc-warp")
-    return newton.solvers.SolverIPC(model)
+        test.skipTest("SolverUIPC needs libuipc-warp")
+    return newton.solvers.SolverUIPC(model)
 
 
-# SolverIPC runs on CUDA devices only
-add_test(TestTendonEquilibrium, "equal_weight_atwood_ipc", [d for d in devices if d.startswith("cuda")], _ipc)
+# SolverUIPC runs on CUDA devices only
+add_test(TestTendonEquilibrium, "equal_weight_atwood_uipc", [d for d in devices if d.startswith("cuda")], _uipc)
 
 
 if __name__ == "__main__":

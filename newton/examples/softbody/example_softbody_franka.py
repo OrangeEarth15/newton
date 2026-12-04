@@ -11,7 +11,7 @@ simulated with VBD.
 
 The simulation runs in meter scale.
 
-With ``--solver ipc``, SolverIPC simulates the duck and its contact with the arm,
+With ``--solver uipc``, SolverUIPC simulates the duck and its contact with the arm,
 whose links are kinematic bodies that follow the arm's forward kinematics.
 
 Success criteria:
@@ -22,7 +22,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples softbody_franka`
-- `python -m newton.examples softbody_franka --solver ipc`
+- `python -m newton.examples softbody_franka --solver uipc`
 """
 
 from __future__ import annotations
@@ -94,8 +94,8 @@ class Example:
         franka = ModelBuilder()
         self.create_articulation(franka)
         self.robot_model = None
-        if self.solver_type == "ipc":
-            # SolverIPC simulates every body of its model, and Newton's kinematic bodies are roots: the arm's links
+        if self.solver_type == "uipc":
+            # SolverUIPC simulates every body of its model, and Newton's kinematic bodies are roots: the arm's links
             # are kinematic bodies of their own, which follow the forward kinematics of the arm alone (robot_model)
             self.robot_model = franka.finalize(requires_grad=False)
             self._add_kinematic_links(self.scene, franka, self.robot_model)
@@ -164,10 +164,10 @@ class Example:
         # IK solver setup
         self.set_up_ik()
 
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts and steps eagerly: only an eager step grows its contact lists and
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts and steps eagerly: only an eager step grows its contact lists and
             # raises when it fails
-            self.solver = newton.solvers.SolverIPC(self.model)
+            self.solver = newton.solvers.SolverUIPC(self.model)
             self.robot_q = wp.clone(self.robot_model.joint_q)
             self.robot_state = self.robot_model.state()
             self.viewer.set_model(self.model)
@@ -256,7 +256,7 @@ class Example:
 
     def _place_arm(self, state: newton.State) -> None:
         """Write the arm's pose and twist at ``robot_q`` and ``target_joint_qd`` into the kinematic links of
-        ``state``: SolverIPC moves them on at that twist over the step."""
+        ``state``: SolverUIPC moves them on at that twist over the step."""
         eval_fk(self.robot_model, self.robot_q, self.target_joint_qd, self.robot_state)
         count = self.robot_model.body_count
         wp.copy(state.body_q, self.robot_state.body_q, count=count)
@@ -405,8 +405,8 @@ class Example:
         else:
             self.simulate()
 
-    def simulate_ipc(self):
-        """A frame of SolverIPC: the IK target of the frame, then every substep the arm's links placed where its
+    def simulate_uipc(self):
+        """A frame of SolverUIPC: the IK target of the frame, then every substep the arm's links placed where its
         coordinates are, moving toward the target, and the step."""
         self.ik_solver.step(self.ik_joint_q, self.ik_joint_q, iterations=self.ik_iters)
         wp.launch(
@@ -430,8 +430,8 @@ class Example:
             self.sim_time += self.sim_dt
 
     def simulate(self):
-        if self.solver_type == "ipc":
-            self.simulate_ipc()
+        if self.solver_type == "uipc":
+            self.simulate_uipc()
             return
         # IK solve once per frame (GPU, captured in graph)
         self.ik_solver.step(self.ik_joint_q, self.ik_joint_q, iterations=self.ik_iters)
@@ -512,7 +512,7 @@ class Example:
 
 if __name__ == "__main__":
     parser = newton.examples.create_parser()
-    parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Soft body solver.")
+    parser.add_argument("--solver", choices=["vbd", "uipc"], default="vbd", help="Soft body solver.")
     parser.set_defaults(num_frames=1000)
     viewer, args = newton.examples.init(parser)
 

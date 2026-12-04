@@ -13,7 +13,7 @@ Success criteria:
 
 Runs:
 - `python -m newton.examples softbody_dropping_to_cloth`
-- `python -m newton.examples softbody_dropping_to_cloth --solver ipc`
+- `python -m newton.examples softbody_dropping_to_cloth --solver uipc`
 """
 
 import numpy as np
@@ -35,8 +35,8 @@ class Example:
         self.sim_substeps = 10
         self.sim_dt = self.frame_dt / self.sim_substeps
 
-        if self.solver_type not in {"vbd", "coupled", "ipc"}:
-            raise ValueError("The softbody dropping to cloth example supports the vbd, coupled and ipc solvers.")
+        if self.solver_type not in {"vbd", "coupled", "uipc"}:
+            raise ValueError("The softbody dropping to cloth example supports the vbd, coupled and uipc solvers.")
 
         builder = newton.ModelBuilder()
         builder.add_ground_plane()
@@ -101,8 +101,8 @@ class Example:
         }
         if self.solver_type == "vbd":
             self.solver = SolverVBD(model=self.model, **vbd_kwargs)
-        elif self.solver_type == "ipc":
-            self.solver = newton.solvers.SolverIPC(self.model)
+        elif self.solver_type == "uipc":
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
 
             def configure_soft_view(view: ModelView) -> None:
@@ -148,8 +148,8 @@ class Example:
         self.state_1 = self.model.state()
         self.control = self.model.control()
 
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts
             self.collision_pipeline = None
             self.contacts = None
         else:
@@ -161,8 +161,8 @@ class Example:
         self.capture()
 
     def capture(self):
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         with wp.ScopedCapture() as capture:
@@ -217,7 +217,7 @@ class Example:
             "--solver",
             help="Type of solver",
             type=str,
-            choices=["vbd", "coupled", "ipc"],
+            choices=["vbd", "coupled", "uipc"],
             default="vbd",
         )
         parser.add_argument(

@@ -24,7 +24,7 @@ Runs:
   - The cables retain a less-pronounced S shape than the default run.
 - `python -m newton.examples cable_bundle_hysteresis --tau 10.0`
   - The cables become mostly straight.
-- `python -m newton.examples cable_bundle_hysteresis --solver ipc`
+- `python -m newton.examples cable_bundle_hysteresis --solver uipc`
   - The cables keep a clear S shape.
 """
 
@@ -297,15 +297,15 @@ class Example:
         # Author positive per-joint Dahl parameters to enable Dahl friction.
         if with_dahl and hasattr(self.model, "vbd"):
             # Dahl friction acts on rod joints only: leave the other joints (the cables' free roots) at 0, which
-            # SolverIPC requires and SolverVBD does not read
+            # SolverUIPC requires and SolverVBD does not read
             rod = self.model.joint_type.numpy() == int(newton.JointType.ROD)
             self.model.vbd.dahl_eps_max.assign(np.where(rod, eps_max, 0.0).astype(np.float32))
             self.model.vbd.dahl_tau.assign(np.where(rod, tau, 0.0).astype(np.float32))
 
-        if self.solver_type == "ipc":
-            # SolverIPC finds its own contacts
+        if self.solver_type == "uipc":
+            # SolverUIPC finds its own contacts
             self.collision_pipeline = None
-            self.solver = newton.solvers.SolverIPC(self.model)
+            self.solver = newton.solvers.SolverUIPC(self.model)
         else:
             self.collision_pipeline = newton.CollisionPipeline(self.model)
             self.solver = newton.solvers.SolverVBD(
@@ -348,8 +348,8 @@ class Example:
 
     def capture(self):
         """Capture the simulation loop into a graph for optimal performance."""
-        # SolverIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
-        if self.solver_type == "ipc":
+        # SolverUIPC steps eagerly: only an eager step grows its contact lists and raises when it fails
+        if self.solver_type == "uipc":
             self.graph = None
             return
         with wp.ScopedCapture() as capture:
@@ -467,7 +467,7 @@ class Example:
         parser.add_argument("--no-dahl", action="store_true", help="Disable Dahl friction (purely elastic)")
         parser.add_argument("--eps-max", type=float, default=2.0, help="Maximum plastic strain [rad]")
         parser.add_argument("--tau", type=float, default=0.1, help="Memory decay length [rad]")
-        parser.add_argument("--solver", choices=["vbd", "ipc"], default="vbd", help="Cable dynamics solver.")
+        parser.add_argument("--solver", choices=["vbd", "uipc"], default="vbd", help="Cable dynamics solver.")
         return parser
 
 

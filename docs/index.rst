@@ -55,7 +55,7 @@ Newton Physics
    MuJoCo <solvers/mujoco>
    Kamino <solvers/kamino>
    VBD <solvers/vbd>
-   IPC <solvers/ipc>
+   UIPC <solvers/uipc>
 
 .. toctree::
    :maxdepth: 1

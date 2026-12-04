@@ -27,7 +27,7 @@ from newton._src.solvers.vbd.rigid_vbd_kernels import (
     update_rod_dahl_state,
 )
 from newton._src.utils import is_graph_capture_allocation_enabled
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import add_function_test, get_cuda_test_devices, get_test_devices, requires
 
 devices = get_test_devices()
@@ -7855,65 +7855,65 @@ add_function_test(
     devices=devices,
 )
 
-# SolverIPC, with libuipc-warp's rod joints, in the cases that step a solver on rods (CUDA devices only)
-_IPC = requires("uipc_warp")(newton.solvers.SolverIPC)
+# SolverUIPC, with libuipc-warp's rod joints, in the cases that step a solver on rods (CUDA devices only)
+_UIPC = requires("uipc_warp")(newton.solvers.SolverUIPC)
 # the cable's ends are kinematic bodies with mass that carry its load: placed where their state is (a jump), as the
-# other solvers place them, where SolverIPC's default aim lets them give under the load ("Kinematic bodies" in
-# docs/solvers/ipc.rst)
-_IPC_JUMP = requires("uipc_warp")(
-    lambda model: newton.solvers.SolverIPC(model, newton.solvers.SolverIPC.Config(kinematic_motion="jump"))
+# other solvers place them, where SolverUIPC's default aim lets them give under the load ("Kinematic bodies" in
+# docs/solvers/uipc.rst)
+_UIPC_JUMP = requires("uipc_warp")(
+    lambda model: newton.solvers.SolverUIPC(model, newton.solvers.SolverUIPC.Config(kinematic_motion="jump"))
 )
 
 
-def _ipc_moving_the_start(model):
-    """SolverIPC, without the warning that it moved the piled capsules, which start in contact (4e-9 m apart), apart."""
+def _uipc_moving_the_start(model):
+    """SolverUIPC, without the warning that it moved the piled capsules, which start in contact (4e-9 m apart), apart."""
     with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="SolverIPC moved parts of the model's start apart")
-        return newton.solvers.SolverIPC(model)
+        warnings.filterwarnings("ignore", message="SolverUIPC moved parts of the model's start apart")
+        return newton.solvers.SolverUIPC(model)
 
 
-_IPC_MOVED = requires("uipc_warp")(_ipc_moving_the_start)
+_UIPC_MOVED = requires("uipc_warp")(_uipc_moving_the_start)
 for _name, _impl, _solver_fn in (
-    ("test_cable_sagging_and_stability", _cable_sagging_and_stability_impl, _IPC),
-    ("test_cable_bend_stiffness", _cable_bend_stiffness_impl, _IPC),
-    ("test_cable_twist_response", _cable_twist_response_impl, _IPC_JUMP),
-    ("test_two_layer_cable_pile_collision", _two_layer_cable_pile_collision_impl, _IPC_MOVED),
-    ("test_cable_ball_joint_attaches_rod_endpoint", _cable_ball_joint_attaches_rod_endpoint_impl, _IPC),
-    ("test_cable_fixed_joint_attaches_rod_endpoint", _cable_fixed_joint_attaches_rod_endpoint_impl, _IPC),
-    ("test_cable_revolute_joint_attaches_rod_endpoint", _cable_revolute_joint_attaches_rod_endpoint_impl, _IPC),
-    ("test_cable_revolute_drive_tracks_target", _cable_revolute_drive_tracks_target_impl, _IPC),
-    ("test_cable_revolute_drive_limit", _cable_revolute_drive_limit_impl, _IPC),
-    ("test_cable_prismatic_joint_attaches_rod_endpoint", _cable_prismatic_joint_attaches_rod_endpoint_impl, _IPC),
-    ("test_cable_prismatic_drive_tracks_target", _cable_prismatic_drive_tracks_target_impl, _IPC),
-    ("test_cable_prismatic_drive_limit", _cable_prismatic_drive_limit_impl, _IPC),
-    ("test_cable_d6_joint_attaches_rod_endpoint", _cable_d6_joint_attaches_rod_endpoint_impl, _IPC),
-    ("test_cable_d6_joint_all_locked", _cable_d6_joint_all_locked_impl, _IPC),
-    ("test_cable_d6_joint_locked_x", _cable_d6_joint_locked_x_impl, _IPC),
-    ("test_cable_d6_drive_tracks_target", _cable_d6_drive_tracks_target_impl, _IPC),
-    ("test_cable_d6_drive_limit", _cable_d6_drive_limit_impl, _IPC),
-    ("test_cable_kinematic_gripper_picks_capsule", _cable_kinematic_gripper_picks_capsule_impl, _IPC),
-    ("test_cable_graph_y_junction_spanning_tree", _cable_graph_y_junction_spanning_tree_impl, _IPC),
-    ("test_rod_joint_f_applies_six_dof_wrench", _rod_vbd_joint_f_applies_six_dof_wrench_impl, _IPC),
-    ("test_cable_rod_ring_closed_in_articulation", _cable_rod_ring_closed_in_articulation_impl, _IPC),
+    ("test_cable_sagging_and_stability", _cable_sagging_and_stability_impl, _UIPC),
+    ("test_cable_bend_stiffness", _cable_bend_stiffness_impl, _UIPC),
+    ("test_cable_twist_response", _cable_twist_response_impl, _UIPC_JUMP),
+    ("test_two_layer_cable_pile_collision", _two_layer_cable_pile_collision_impl, _UIPC_MOVED),
+    ("test_cable_ball_joint_attaches_rod_endpoint", _cable_ball_joint_attaches_rod_endpoint_impl, _UIPC),
+    ("test_cable_fixed_joint_attaches_rod_endpoint", _cable_fixed_joint_attaches_rod_endpoint_impl, _UIPC),
+    ("test_cable_revolute_joint_attaches_rod_endpoint", _cable_revolute_joint_attaches_rod_endpoint_impl, _UIPC),
+    ("test_cable_revolute_drive_tracks_target", _cable_revolute_drive_tracks_target_impl, _UIPC),
+    ("test_cable_revolute_drive_limit", _cable_revolute_drive_limit_impl, _UIPC),
+    ("test_cable_prismatic_joint_attaches_rod_endpoint", _cable_prismatic_joint_attaches_rod_endpoint_impl, _UIPC),
+    ("test_cable_prismatic_drive_tracks_target", _cable_prismatic_drive_tracks_target_impl, _UIPC),
+    ("test_cable_prismatic_drive_limit", _cable_prismatic_drive_limit_impl, _UIPC),
+    ("test_cable_d6_joint_attaches_rod_endpoint", _cable_d6_joint_attaches_rod_endpoint_impl, _UIPC),
+    ("test_cable_d6_joint_all_locked", _cable_d6_joint_all_locked_impl, _UIPC),
+    ("test_cable_d6_joint_locked_x", _cable_d6_joint_locked_x_impl, _UIPC),
+    ("test_cable_d6_drive_tracks_target", _cable_d6_drive_tracks_target_impl, _UIPC),
+    ("test_cable_d6_drive_limit", _cable_d6_drive_limit_impl, _UIPC),
+    ("test_cable_kinematic_gripper_picks_capsule", _cable_kinematic_gripper_picks_capsule_impl, _UIPC),
+    ("test_cable_graph_y_junction_spanning_tree", _cable_graph_y_junction_spanning_tree_impl, _UIPC),
+    ("test_rod_joint_f_applies_six_dof_wrench", _rod_vbd_joint_f_applies_six_dof_wrench_impl, _UIPC),
+    ("test_cable_rod_ring_closed_in_articulation", _cable_rod_ring_closed_in_articulation_impl, _UIPC),
     (
         "test_rod_control_target_q_does_not_override_structural_rest",
         _rod_control_target_q_does_not_override_structural_rest_impl,
-        _IPC,
+        _UIPC,
     ),
-    ("test_cable_generic_rest_pose_is_structural_rest", _cable_generic_rest_pose_is_structural_rest_impl, _IPC),
-    ("test_cable_rod_separate_rest_and_initial_pose", _cable_rod_separate_rest_and_initial_pose_impl, _IPC),
-    ("test_cable_world_joint_attaches_rod_endpoint", _cable_world_joint_attaches_rod_endpoint_impl, _IPC),
-    ("test_joint_enabled_toggle", _joint_enabled_toggle_impl, _IPC),
-    ("test_cable_fixed_joint_tracks_moving_kinematic", _cable_fixed_joint_tracks_moving_kinematic_impl, _IPC),
+    ("test_cable_generic_rest_pose_is_structural_rest", _cable_generic_rest_pose_is_structural_rest_impl, _UIPC),
+    ("test_cable_rod_separate_rest_and_initial_pose", _cable_rod_separate_rest_and_initial_pose_impl, _UIPC),
+    ("test_cable_world_joint_attaches_rod_endpoint", _cable_world_joint_attaches_rod_endpoint_impl, _UIPC),
+    ("test_joint_enabled_toggle", _joint_enabled_toggle_impl, _UIPC),
+    ("test_cable_fixed_joint_tracks_moving_kinematic", _cable_fixed_joint_tracks_moving_kinematic_impl, _UIPC),
     (
         "test_split_cable_kinematic_arc_yields_uniform_curvature",
         _split_cable_kinematic_arc_yields_uniform_curvature,
-        _IPC,
+        _UIPC,
     ),
 ):
-    add_function_test(TestCable, f"{_name}_ipc", _impl, devices=get_cuda_test_devices(), solver_fn=_solver_fn)
+    add_function_test(TestCable, f"{_name}_uipc", _impl, devices=get_cuda_test_devices(), solver_fn=_solver_fn)
 
-# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+# SolverUIPC's cases above that are expected to fail, per configuration of its options: newton/tests/uipc/expected_failures.py
 mark_expected_failures(__name__)
 
 if __name__ == "__main__":

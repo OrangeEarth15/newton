@@ -56,8 +56,8 @@ def _make_solver(model, solver_name):
             particle_enable_tile_solve=False,
         )
 
-    if solver_name == "ipc":
-        return newton.solvers.SolverIPC(model)
+    if solver_name == "uipc":
+        return newton.solvers.SolverUIPC(model)
 
     raise ValueError(f"Unsupported solver: {solver_name}")
 
@@ -163,10 +163,10 @@ class TestSoftBodySimulation(unittest.TestCase):
 
 
 devices = get_test_devices(mode="basic")
-for solver in ("semi_implicit", "xpbd", "vbd", "ipc"):
-    # SolverIPC runs on CUDA devices only and needs libuipc-warp
-    solver_devices = [d for d in devices if d.is_cuda] if solver == "ipc" else devices
-    solver_requires = ("uipc_warp",) if solver == "ipc" else ()
+for solver in ("semi_implicit", "xpbd", "vbd", "uipc"):
+    # SolverUIPC runs on CUDA devices only and needs libuipc-warp
+    solver_devices = [d for d in devices if d.is_cuda] if solver == "uipc" else devices
+    solver_requires = ("uipc_warp",) if solver == "uipc" else ()
     add_function_test(
         TestSoftBodySimulation,
         f"test_soft_grid_free_fall_{solver}",

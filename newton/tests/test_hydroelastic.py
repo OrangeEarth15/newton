@@ -31,7 +31,7 @@ from newton._src.geometry.sdf_hydroelastic import (
 from newton._src.geometry.sdf_mc import _get_marching_cubes_class, get_triangle_fraction
 from newton._src.geometry.utils import _scan_scratch_size, scan_with_total
 from newton.geometry import HydroelasticSDF
-from newton.tests.ipc.expected_failures import mark_expected_failures
+from newton.tests.uipc.expected_failures import mark_expected_failures
 from newton.tests.unittest_utils import (
     MUJOCO_MODULES,
     add_function_test,
@@ -81,7 +81,7 @@ solvers = {
         )
     ),
     "xpbd": lambda model: newton.solvers.SolverXPBD(model, iterations=10),
-    "ipc": requires("uipc_warp")(newton.solvers.SolverIPC),
+    "uipc": requires("uipc_warp")(newton.solvers.SolverUIPC),
 }
 
 
@@ -2878,24 +2878,24 @@ add_function_test(
     solver_fn=solvers["xpbd"],
 )
 
-# SolverIPC (libuipc-warp) on the same stacks: it finds its own contacts and does not read hydroelastic ones. The cubes
-# start touching the ground and each other, inside the barrier's contact thickness: SolverIPC moves them a tenth of
+# SolverUIPC (libuipc-warp) on the same stacks: it finds its own contacts and does not read hydroelastic ones. The cubes
+# start touching the ground and each other, inside the barrier's contact thickness: SolverUIPC moves them a tenth of
 # their d_hat apart before the first step, and warns that it did
 
 
-def _ipc_moving_the_start(model):
-    """SolverIPC, without the warning that it moved the touching cubes apart, which these stacks expect."""
+def _uipc_moving_the_start(model):
+    """SolverUIPC, without the warning that it moved the touching cubes apart, which these stacks expect."""
     with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="SolverIPC moved parts of the model's start apart")
-        return newton.solvers.SolverIPC(model)
+        warnings.filterwarnings("ignore", message="SolverUIPC moved parts of the model's start apart")
+        return newton.solvers.SolverUIPC(model)
 
 
 for _name, _func in (
-    ("test_stacked_mesh_cubes_hydroelastic_ipc", test_stacked_mesh_cubes_hydroelastic),
-    ("test_stacked_small_primitive_cubes_hydroelastic_ipc", test_stacked_small_primitive_cubes_hydroelastic),
-    ("test_stacked_small_mesh_cubes_hydroelastic_ipc", test_stacked_small_mesh_cubes_hydroelastic),
+    ("test_stacked_mesh_cubes_hydroelastic_uipc", test_stacked_mesh_cubes_hydroelastic),
+    ("test_stacked_small_primitive_cubes_hydroelastic_uipc", test_stacked_small_primitive_cubes_hydroelastic),
+    ("test_stacked_small_mesh_cubes_hydroelastic_uipc", test_stacked_small_mesh_cubes_hydroelastic),
     (
-        "test_stacked_primitive_cubes_hydroelastic_ipc_no_reduction",
+        "test_stacked_primitive_cubes_hydroelastic_uipc_no_reduction",
         test_stacked_primitive_cubes_hydroelastic_no_reduction,
     ),
 ):
@@ -2904,7 +2904,7 @@ for _name, _func in (
         _name,
         _func,
         devices=cuda_devices,
-        solver_fn=requires("uipc_warp")(_ipc_moving_the_start),
+        solver_fn=requires("uipc_warp")(_uipc_moving_the_start),
     )
 
 # Penetration depth validation test
@@ -3791,7 +3791,7 @@ add_function_test(
 )
 
 
-# SolverIPC's cases above that are expected to fail, per configuration of its options: newton/tests/ipc/expected_failures.py
+# SolverUIPC's cases above that are expected to fail, per configuration of its options: newton/tests/uipc/expected_failures.py
 mark_expected_failures(__name__)
 
 if __name__ == "__main__":
